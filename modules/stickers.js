@@ -77,7 +77,8 @@ export function mountStickers(parent){
  $('enabled').onchange=()=>{const c=ctx(),id=avatar(c);if(id){config(c).enabled[id]=$('enabled').checked;c.saveSettingsDebounced();clearStickers(c);refreshStickers();}};
  $('bulk').onclick=()=>$('files').click();$('files').onchange=()=>{const files=Array.from($('files').files);$('files').value='';void importFiles(files);};
  if(!initialized){initialized=true;mountComposer();const chat=document.querySelector('#chat');if(chat){observer=new MutationObserver(queueRender);observer.observe(chat,{childList:true,subtree:true,characterData:true});}
- const c=ctx();for(const name of ['CHAT_CHANGED','MAIN_API_CHANGED','APP_READY','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],()=>{mountComposer();refreshStickers();});
+ const c=ctx();for(const name of ['CHAT_CHANGED','MAIN_API_CHANGED','APP_READY'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],()=>{mountComposer();refreshStickers();});
+ for(const name of ['CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],queueRender);
  }
  refreshStickers();loadAssets().then(refreshStickers).catch(e=>status('Хранилище недоступно: '+e.message));return root;
 }
