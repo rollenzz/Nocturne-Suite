@@ -76,3 +76,6 @@ Text is the default. The sticker prompt examines the effective generation histor
 
 ## 0.5.0-alpha.8 — upcoming calendar plans
 Authorized unfinished calendar events now cover today and the next seven days inclusive, up to 30 nearest events. The model receives explicit dates, weekdays, and days remaining; unspecified times remain null. The existing per-character event sharing switch is retained, with a count of eligible events displayed below it. Private, completed, and past events remain excluded. Seven calendar tests (42 assertions) passed in an isolated JS harness. Live model response is unverified. No additional API requests or history changes.
+
+## 0.5.0-alpha.9 — DeepSeek diagnostic
+The Time tab offers an opt-in one-shot local diagnostic of the next native DeepSeek nonstreaming request. It reports client-side reasoning settings, sizes of content and reasoning_content, exact duplicated-prefix and tag checks, and up to 600 characters of raw content returned by the Tavern backend. No extra API calls, request mutation, stored logs or response filtering. Temporary fetch observation is removed after one matching request, cancellation or two minutes. Classification tests passed; actual mobile capture and server-to-provider payload not verified.
