@@ -1,4 +1,4 @@
-import {mountStickers,refreshStickers} from './stickers.js';
+import {mountStickers} from './stickers.js';
 import {mountCalendar,refreshCalendar} from './calendar.js';
 import {DEFAULT_PROMPT,QUALITY_RULES,OUTPUT_RULES,collectMessages,validateResult,normalize,packRecords,filterRecords,snapshotEntry,canUpdate,makeCursor,nextBatch,fingerprint} from './memory-core.js';
 const KEY='nocturne_suite';
@@ -277,11 +277,10 @@ export function initMemory(){
   const nav=document.createElement('nav');nav.className='noc-dashboard-nav';
   const memTab=button('Память',()=>selectTab('memory')),timeTab=button('Время',()=>selectTab('time'));
   const calTab=button('Календарь',()=>selectTab('calendar'));
-  const stickerTab=button('Стикеры',()=>selectTab('stickers'));
-  nav.append(memTab,timeTab,calTab,stickerTab);body.before(nav);
+  nav.append(memTab,timeTab,calTab);body.before(nav);
   body.append(timePanel);
-  const calPanel=mountCalendar(body),stickerPanel=mountStickers(body);
-  function selectTab(tab){for(const [key,view,btn] of [['memory',panel,memTab],['time',timePanel,timeTab],['calendar',calPanel,calTab],['stickers',stickerPanel,stickerTab]]){view.hidden=tab!==key;btn.setAttribute('aria-pressed',String(tab===key));}if(tab==='calendar')refreshCalendar();if(tab==='stickers')refreshStickers();}
+  const calPanel=mountCalendar(body);mountStickers();
+  function selectTab(tab){for(const [key,view,btn] of [['memory',panel,memTab],['time',timePanel,timeTab],['calendar',calPanel,calTab]]){view.hidden=tab!==key;btn.setAttribute('aria-pressed',String(tab===key));}if(tab==='calendar')refreshCalendar();}
   selectTab('memory');
   const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<div class="fa-solid fa-moon extensionsMenuExtensionButton" aria-hidden="true"></div><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
