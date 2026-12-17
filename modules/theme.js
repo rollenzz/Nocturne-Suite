@@ -1,3 +1,4 @@
+import {mountMusic} from './music.js';
 import {parseTimestamp,localParts} from './time.js';
 // Presentation only: never alters a saved message or an API request.
 const ctx=()=>globalThis.SillyTavern.getContext();
@@ -140,7 +141,7 @@ export function mountTheme(parent){
  <label>Фон переписки<input type="color" data-theme-key="background"></label></div>
  <button type="button" class="menu_button" data-theme-reset>Восстановить цвета и оформление</button>
  <small>Настройки отдельны для каждой карточки. Отключение возвращает стандартный вид Tavern. Нажми на бабл, чтобы открыть редактирование и служебные действия. Старый экспериментальный Custom CSS необходимо удалить вручную.</small>`;
- parent.append(root);
+ parent.append(root);mountMusic(root);
  for(const input of root.querySelectorAll('[data-theme-key]'))input.addEventListener('change',()=>{
   const c=ctx(),sc=current(c);if(!sc)return;
   config(c).cards[sc.id]={...sc.settings,[input.dataset.themeKey]:input.type==='checkbox'?input.checked:input.value};
