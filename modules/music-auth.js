@@ -1,18 +1,27 @@
-// Browser-only OAuth PKCE. No client secret, no persistent server settings or chat metadata.
-const KEY='noc.spotify.v1',PENDING=KEY+'.pending',CLIENT=KEY+'.client',TOKEN=KEY+'.token';
-const read=k=>{try{return JSON.parse(sessionStorage.getItem(k)||'null');}catch{return null;}};
-const write=(k,v)=>sessionStorage.setItem(k,JSON.stringify(v));
-const remove=k=>sessionStorage.removeItem(k);
+// Browser-only OAuth PKCE. Optional local browser persistence; never stored in Tavern settings or chat.
+const KEY='noc.spotify.v1',PENDING=KEY+'.pending',CLIENT=KEY+'.client',TOKEN=KEY+'.token',REMEMBER=KEY+'.remember';
+export const rememberSession=()=>localStorage.getItem(REMEMBER)==='1';
+const read=k=>{try{return JSON.parse((rememberSession()?localStorage.getItem(k):sessionStorage.getItem(k))||'null');}catch{return null;}};
+const remove=k=>{sessionStorage.removeItem(k);localStorage.removeItem(k);};
+const write=(k,v)=>{const store=rememberSession()?localStorage:sessionStorage;store.setItem(k,JSON.stringify(v));};
+export function setRememberSession(value){
+ const token=read(TOKEN),pending=read(PENDING);
+ if(value)localStorage.setItem(REMEMBER,'1');else localStorage.removeItem(REMEMBER);
+ remove(TOKEN);remove(PENDING);
+ if(token)write(TOKEN,token);
+ if(pending&&Date.now()-pending.at<=600000)write(PENDING,pending);
+}
 export const redirectURI=()=>location.origin+location.pathname;
 export const getClient=()=>sessionStorage.getItem(CLIENT)||localStorage.getItem(CLIENT)||'';
-export const connected=()=>!!read(TOKEN)?.access_token;
+export const connected=()=>{const t=read(TOKEN);return !!(t?.refresh_token||(t?.access_token&&t.expires>Date.now()));};
 const b64=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 let refreshJob=null,epoch=0;
+if(typeof window!=='undefined')window.addEventListener('storage',e=>{if(e.key===TOKEN&&!e.newValue||e.key===REMEMBER){epoch++;refreshJob=null;}});
 export function disconnect(){
  epoch++;refreshJob=null;remove(TOKEN);remove(PENDING);
 }
-export function forgetClient(){disconnect();remove(CLIENT);localStorage.removeItem(CLIENT);}
+export function forgetClient(){disconnect();remove(CLIENT);localStorage.removeItem(REMEMBER);}
 export async function connect(client){
  client=client.trim();
  if(!/^[a-f0-9]{32}$/i.test(client))throw Error('Нужен Client ID приложения (32 символа), не Client Secret.');
@@ -37,7 +46,8 @@ async function tokenRequest(params,previous,version){
 }
 export async function finishCallback(){
  const u=new URL(location.href),pending=read(PENDING);
- if(!pending||(!u.searchParams.has('code')&&!u.searchParams.has('error')))return false;
+ if(!u.searchParams.has('code')&&!u.searchParams.has('error'))return false;
+ if(!pending){for(const k of ['code','state','error','error_description'])u.searchParams.delete(k);history.replaceState(history.state,'',u.pathname+u.search+u.hash);throw Error('Не найдена ожидающая авторизация Spotify. Включи запоминание сессии и подключись снова.');}
  const code=u.searchParams.get('code'),state=u.searchParams.get('state'),error=u.searchParams.get('error');
  remove(PENDING);for(const k of ['code','state','error','error_description'])u.searchParams.delete(k);
  history.replaceState(history.state,'',u.pathname+u.search+u.hash);
@@ -47,10 +57,10 @@ export async function finishCallback(){
 }
 async function access(force=false){
  const t=read(TOKEN);
- if(!t?.access_token)throw Error('Подключи Spotify в настройках Nocturne.');
- if(!force&&t.expires>Date.now()+60000)return t.access_token;
+ if(!t?.access_token&&!t?.refresh_token)throw Error('Подключи Spotify в настройках Nocturne.');
+ if(!force&&t.access_token&&t.expires>Date.now()+60000)return t.access_token;
  if(!t.refresh_token)throw Error('Сессия истекла. Подключи Spotify снова.');
- if(!refreshJob){const job=tokenRequest({grant_type:'refresh_token',refresh_token:t.refresh_token,client_id:getClient()},t,epoch).finally(()=>{if(refreshJob===job)refreshJob=null;});refreshJob=job;}
+ if(!refreshJob){const version=epoch,run=async()=>{if(version!==epoch)throw Error('Подключение отменено.');const current=read(TOKEN);if(!current?.refresh_token)throw Error('Сессия очищена.');if(current.access_token!==t.access_token&&current.expires>Date.now()+60000)return current.access_token;return tokenRequest({grant_type:'refresh_token',refresh_token:current.refresh_token,client_id:getClient()},current,version);};const job=(rememberSession()&&globalThis.navigator?.locks?navigator.locks.request(KEY+'.refresh',run):run()).finally(()=>{if(refreshJob===job)refreshJob=null;});refreshJob=job;}
  return refreshJob;
 }
 let blockedUntil=0;
