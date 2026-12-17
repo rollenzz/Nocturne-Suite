@@ -9,10 +9,12 @@ export function classifyResponse(data){
  const overlap=!!reasoning.trim()&&content.trimStart().startsWith(reasoning.trim());
  return 'content: '+content.length+' симв.\nreasoning_content: '+reasoning.length+' симв.\nМетки reasoning внутри content: '+(tagged?'да':'нет')+'\nСовпадение начала content с reasoning_content: '+(overlap?'да':'нет')+'\nНачало исходного content (до обработки Tavern):\n'+(content.slice(0,600)||'—');
 }
-let cancel=null;
-export function cancelReasoningProbe(){cancel?.();}
+let cancel=null,epoch=0;
+export function cancelReasoningProbe(){epoch++;cancel?.();}
 export function armReasoningProbe(report,isCurrent){
  cancelReasoningProbe();
+ const token=epoch;
+ const current=()=>token===epoch&&isCurrent();
  const original=globalThis.fetch;
  let timer;
  function restore(){clearTimeout(timer);if(globalThis.fetch===wrapped)globalThis.fetch=original;if(cancel===restore)cancel=null;}
@@ -20,7 +22,7 @@ export function armReasoningProbe(report,isCurrent){
   let body=null,match=false;
   try{
    const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href);
-   if(url.origin===location.origin&&url.pathname==='/api/backends/chat-completions/generate'&&typeof init?.body==='string'&&isCurrent()){
+   if(url.origin===location.origin&&url.pathname==='/api/backends/chat-completions/generate'&&typeof init?.body==='string'&&current()){
     body=JSON.parse(init.body);
     match=body.chat_completion_source==='deepseek'&&!body.json_schema&&body.stream!==true;
    }
@@ -31,12 +33,12 @@ export function armReasoningProbe(report,isCurrent){
   report(header+'Запрос отправлен; ожидается ответ.');
   try{
    const response=await original.call(this,input,init);
-   if(isCurrent()){
+   if(current()){
     if(!response.ok)report(header+'HTTP '+response.status);
-    else response.clone().json().then(data=>{if(isCurrent())report(header+classifyResponse(data));}).catch(()=>{if(isCurrent())report(header+'Не удалось разобрать JSON ответа.');});
+    else response.clone().json().then(data=>{if(current())report(header+classifyResponse(data));}).catch(()=>{if(current())report(header+'Не удалось разобрать JSON ответа.');});
    }
    return response;
-  }catch(e){if(isCurrent())report(header+'Запрос завершился ошибкой или отменён.');throw e;}
+  }catch(e){if(current())report(header+'Запрос завершился ошибкой или отменён.');throw e;}
  }
  globalThis.fetch=wrapped;
  cancel=restore;
