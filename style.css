@@ -412,3 +412,15 @@ body.noc-ios-active #form_sheld.isExecutingCommandsFromChatInput #rightSendForm>
  flex-basis:0!important;width:0!important;min-width:0!important;max-width:0!important;
  height:0!important;min-height:0!important;max-height:0!important;opacity:0!important;
 }
+
+/* Compact local HH:mm below the bubble, independent of hidden Tavern headers. */
+#chat .noc-message-time{display:none}
+#chat.noc-ios.noc-ios-timestamps .mes_block>.noc-message-time{
+ display:block!important;align-self:flex-start!important;
+ margin:3px 4px 0!important;padding:0!important;
+ color:#888890!important;font-family:"Nocturne Nunito",ui-rounded,system-ui,sans-serif!important;
+ font-size:10px!important;font-weight:400!important;line-height:1.15!important;
+ font-variant-numeric:tabular-nums;letter-spacing:.1px;
+ text-shadow:none!important;pointer-events:none;white-space:nowrap;
+}
+#chat.noc-ios.noc-ios-timestamps .mes[is_user="true"] .mes_block>.noc-message-time{align-self:flex-end!important}
