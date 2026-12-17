@@ -88,3 +88,6 @@ Optional module for personal, non-commercial Spotify use. In Nocturne → Appear
 
 ## 0.6.0-alpha.2 — restore messenger theme after reload
 Reconcile saved per-card theme classes during scheduled layout, native message events, page focus and visibility changes, including bounded startup retries. Appearance now includes a non-destructive reapply button and CSS presence status. Existing colors, explicit off settings and Spotify authentication are unchanged. Ten mock DOM/static checks passed; the exact cause of the reported mobile reload issue and live Android rendering remain unverified.
+
+## 0.6.0-alpha.3 — music preview recovery
+Direct Spotify links can resolve title and thumbnail through the official public oEmbed endpoint if Web API authorization is missing or the catalog request fails. Recommendations still require the Web API for exact catalog search. Visible cards are hydrated immediately when near the viewport; pending and failed lookups now show their status, and Appearance → Music Sharing offers a manual reload button and session/lookup diagnostics. Existing Spotify metadata remains display-only and is not sent to the LLM. Seven mocked checks passed; live OAuth, oEmbed/CORS and mobile rendering are not verified. No theme changes.
