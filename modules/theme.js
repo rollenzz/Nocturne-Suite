@@ -128,6 +128,22 @@ function updateThemeStatus(sc=current()){
  else message='Оформление применено к текущей карточке.';
  if(node.textContent!==message)node.textContent=message;
 }
+// Re-fetch the existing stylesheet after OAuth without resetting card settings.
+let sheetSequence=0;
+function reloadThemeSheet(){
+ const previous=document.getElementById('noc-theme-recovery');
+ const link=document.createElement('link'),seq=++sheetSequence;
+ const url=new URL('../style.css',import.meta.url);url.searchParams.set('noc-reload',String(Date.now()));
+ link.rel='stylesheet';link.href=url.href;
+ const node=root?.querySelector('[data-theme-status]');
+ if(node)node.textContent='Повторная загрузка CSS…';
+ link.onload=()=>{
+  if(seq!==sheetSequence){link.remove();return;}
+  previous?.remove();link.id='noc-theme-recovery';refreshTheme(true);
+ };
+ link.onerror=()=>{link.remove();if(seq===sheetSequence&&node)node.textContent='Не удалось загрузить CSS. Проверь доступность Tavern.';};
+ document.head.append(link);
+}
 export function refreshTheme(reset=false){
  observe();const c=ctx(),sc=current(c);
  const id=sc?.id+'|'+(c.chatId??c.getCurrentChatId?.()??'');
@@ -164,13 +180,13 @@ export function mountTheme(parent){
   config(c).cards[sc.id]={...sc.settings,[input.dataset.themeKey]:input.type==='checkbox'?input.checked:input.value};
   c.saveSettingsDebounced();refreshTheme(true);
  });
- root.querySelector('[data-theme-reapply]').onclick=()=>refreshTheme(true);
+ root.querySelector('[data-theme-reapply]').onclick=()=>{refreshTheme(true);reloadThemeSheet();};
  root.querySelector('[data-theme-reset]').onclick=()=>{const c=ctx(),sc=current(c);if(!sc)return;config(c).cards[sc.id]={...DEFAULT_THEME};c.saveSettingsDebounced();refreshTheme(true);};
  refreshTheme(true);return root;
 }
 export function initTheme(){
  if(initialized)return;initialized=true;refreshTheme(true);
- const c=ctx();window.addEventListener('resize',scheduleLayout);window.addEventListener('pageshow',scheduleLayout);window.addEventListener('focus',scheduleLayout);document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleLayout();});document.fonts?.ready?.then(scheduleLayout);
+ const c=ctx();window.addEventListener('nocturne:spotify-return',()=>{refreshTheme(true);reloadThemeSheet();});window.addEventListener('resize',scheduleLayout);window.addEventListener('pageshow',scheduleLayout);window.addEventListener('focus',scheduleLayout);document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleLayout();});document.fonts?.ready?.then(scheduleLayout);
  // Startup and OAuth return can finish before the selected card/chat is restored.
  for(const delay of [100,500,1500,3500,7000])setTimeout(scheduleLayout,delay);
  for(const event of ['MESSAGE_SWIPED','MESSAGE_UPDATED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','GENERATION_STARTED','GENERATION_ENDED','GENERATION_STOPPED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],scheduleLayout);
