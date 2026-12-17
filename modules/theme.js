@@ -25,7 +25,7 @@ function layoutSwipes(){
   const bubble=row.querySelector(':scope > .mes_block > .mes_text');
   const left=row.querySelector(':scope > .swipe_left'),right=row.querySelector(':scope > .swipeRightBlock');
   const enabled=active&&row.getAttribute('is_user')==='false'&&row.getAttribute('is_system')!=='true'&&!!bubble&&!!left&&!!right;
-  const visible=el=>el&&!el.hidden&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none'&&Number(getComputedStyle(el).opacity)!==0;
+  const visible=el=>el&&!el.hidden&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none';
   const dock=enabled&&!bubble.querySelector('textarea,[contenteditable="true"]')&&getComputedStyle(bubble).display!=='none'&& (visible(left)||visible(right.querySelector('.swipe_right'))||visible(right.querySelector('.swipes-counter')));
   row.classList.toggle('noc-swipe-docked',dock);
   if(!dock)continue;
@@ -65,7 +65,7 @@ function observe(){
    }
   });
  });
- observer.observe(chat,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden']});
+ observer.observe(chat,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','style']});
 }
 export function refreshTheme(reset=false){
  observe();const c=ctx(),sc=current(c);
