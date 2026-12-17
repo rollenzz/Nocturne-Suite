@@ -157,11 +157,15 @@ function renderArchive(){
     const body=document.createElement('div');body.textContent=e.content;
     const keys=document.createElement('small');keys.textContent=(e.key||[]).join(', ');
     card.append(title,body,keys);
-    card.append(button('Редактировать',()=>{
+    const actions=document.createElement('div');actions.className='noc-card-actions';
+    actions.append(button('Редактировать',()=>{
       const sc=scope(context());if(busy||!sc)return;
       const t=field('input',e.comment,'Заголовок'),c=field('textarea',e.content,'Воспоминание'),k=field('input',(e.key||[]).join(', '),'Ключи');
-      card.replaceChildren(t,c,k,button('Сохранить правку',()=>editEntry(e,sc,{comment:t.value,content:c.value,key:k.value.split(',').map(v=>v.trim()).filter(Boolean)})),button('Отмена',renderArchive));
+      const controls=document.createElement('div');controls.className='noc-card-actions';
+      controls.append(button('Сохранить правку',()=>editEntry(e,sc,{comment:t.value,content:c.value,key:k.value.split(',').map(v=>v.trim()).filter(Boolean)})),button('Отмена',renderArchive));
+      card.replaceChildren(t,c,k,controls);
     }),button(e.disable?'Включить':'Отключить',()=>editEntry(e,scope(context()),{disable:!e.disable})),button('Удалить',()=>{if(confirm('Удалить это воспоминание?'))editEntry(e,scope(context()),null);}));
+    card.append(actions);
     $('archive').append(card);
   }
 }
