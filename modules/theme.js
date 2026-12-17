@@ -18,7 +18,7 @@ const color=(s,fallback)=>/^#[0-9a-f]{6}$/i.test(s)?s:fallback;
 let root=null,chat=null,observer=null,seen=new WeakSet(),lastId=null,initialized=false,frame=0;
 let resizeObserver=null,observedBubbles=new Set(),layoutFrame=0,composerObserver=null,observedComposer=null;
 function setVar(row,key,value){if(row.style.getPropertyValue(key)!==value)row.style.setProperty(key,value);}
-function scheduleLayout(){if(layoutFrame)return;layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;layoutSwipes();});}
+function scheduleLayout(){if(layoutFrame)return;layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;observe();syncThemeClasses();layoutSwipes();});}
 export function messageTime(value,legacyParser){
  const ms=parseTimestamp(value,legacyParser);
  return ms===null?'':localParts(ms).time;
@@ -100,10 +100,8 @@ function observe(){
  });
  observer.observe(chat,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','style']});
 }
-export function refreshTheme(reset=false){
- observe();const c=ctx(),sc=current(c);
- const id=sc?.id+'|'+(c.chatId??c.getCurrentChatId?.()??'');
- if(reset||id!==lastId){markExisting();lastId=id;for(const row of chat?.querySelectorAll('.noc-tools-open')||[])row.classList.remove('noc-tools-open');}
+// Reconcile presentation with saved settings; never save or overwrite settings here.
+function syncThemeClasses(sc=current()){
  if(chat){
   const s=sc?.settings,active=!!s?.enabled;
   chat.classList.toggle('noc-ios',active);
@@ -113,10 +111,28 @@ export function refreshTheme(reset=false){
   document.body.classList.toggle('noc-ios-active',active);
   for(const [key,value] of [['user',s?.userColor],['character',s?.characterColor],['background',s?.background]]){
    const fallback=DEFAULT_THEME[key==='background'?'background':key+'Color'];
-   const resolved=color(value,fallback);chat.style.setProperty('--noc-'+key,resolved);
-   if(key==='user'||key==='background')document.body.style.setProperty('--noc-composer-'+key,resolved);
+   const resolved=color(value,fallback);setVar(chat,'--noc-'+key,resolved);
+   if(key==='user'||key==='background')setVar(document.body,'--noc-composer-'+key,resolved);
   }
  }
+ if(!chat)document.body.classList.remove('noc-ios-active');
+ updateThemeStatus(sc);
+}
+function updateThemeStatus(sc=current()){
+ const node=root?.querySelector('[data-theme-status]');if(!node)return;
+ let message;
+ if(!sc)message='Нет открытой личной карточки.';
+ else if(!sc.settings.enabled)message='Режим мессенджера выключен для этой карточки.';
+ else if(!chat?.classList.contains('noc-ios'))message='Ожидается контейнер переписки.';
+ else if(getComputedStyle(chat).getPropertyValue('--noc-theme-loaded').trim()!=='1')message='Тема включена, но CSS ещё не загрузился. Обнови страницу.';
+ else message='Оформление применено к текущей карточке.';
+ if(node.textContent!==message)node.textContent=message;
+}
+export function refreshTheme(reset=false){
+ observe();const c=ctx(),sc=current(c);
+ const id=sc?.id+'|'+(c.chatId??c.getCurrentChatId?.()??'');
+ if(reset||id!==lastId){markExisting();lastId=id;for(const row of chat?.querySelectorAll('.noc-tools-open')||[])row.classList.remove('noc-tools-open');}
+ syncThemeClasses(sc);
  scheduleLayout();
  if(root){
   root.querySelector('[data-theme-scope]').textContent=sc?'Карточка: '+sc.name:'Открой личный чат персонажа.';
@@ -139,6 +155,7 @@ export function mountTheme(parent){
  <label>Мои сообщения<input type="color" data-theme-key="userColor"></label>
  <label>Сообщения персонажа<input type="color" data-theme-key="characterColor"></label>
  <label>Фон переписки<input type="color" data-theme-key="background"></label></div>
+ <small data-theme-status role="status"></small><button type="button" class="menu_button" data-theme-reapply>Применить оформление заново</button>
  <button type="button" class="menu_button" data-theme-reset>Восстановить цвета и оформление</button>
  <small>Настройки отдельны для каждой карточки. Отключение возвращает стандартный вид Tavern. Нажми на бабл, чтобы открыть редактирование и служебные действия. Старый экспериментальный Custom CSS необходимо удалить вручную.</small>`;
  parent.append(root);mountMusic(root);
@@ -147,12 +164,15 @@ export function mountTheme(parent){
   config(c).cards[sc.id]={...sc.settings,[input.dataset.themeKey]:input.type==='checkbox'?input.checked:input.value};
   c.saveSettingsDebounced();refreshTheme(true);
  });
+ root.querySelector('[data-theme-reapply]').onclick=()=>refreshTheme(true);
  root.querySelector('[data-theme-reset]').onclick=()=>{const c=ctx(),sc=current(c);if(!sc)return;config(c).cards[sc.id]={...DEFAULT_THEME};c.saveSettingsDebounced();refreshTheme(true);};
  refreshTheme(true);return root;
 }
 export function initTheme(){
  if(initialized)return;initialized=true;refreshTheme(true);
- const c=ctx();window.addEventListener('resize',scheduleLayout);document.fonts?.ready?.then(scheduleLayout);
+ const c=ctx();window.addEventListener('resize',scheduleLayout);window.addEventListener('pageshow',scheduleLayout);window.addEventListener('focus',scheduleLayout);document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleLayout();});document.fonts?.ready?.then(scheduleLayout);
+ // Startup and OAuth return can finish before the selected card/chat is restored.
+ for(const delay of [100,500,1500,3500,7000])setTimeout(scheduleLayout,delay);
  for(const event of ['MESSAGE_SWIPED','MESSAGE_UPDATED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','GENERATION_STARTED','GENERATION_ENDED','GENERATION_STOPPED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],scheduleLayout);
  for(const event of ['CHAT_CHANGED','APP_READY','CHARACTER_SELECTED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],()=>refreshTheme(true));
 }
