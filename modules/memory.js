@@ -1,8 +1,9 @@
-import {DEFAULT_PROMPT,OUTPUT_RULES,collectMessages,validateResult,newOnly} from './memory-core.js';
+import {DEFAULT_PROMPT,QUALITY_RULES,OUTPUT_RULES,collectMessages,validateResult,normalize,packRecords,filterRecords,snapshotEntry,canUpdate,makeCursor,nextBatch,fingerprint} from './memory-core.js';
 const KEY='nocturne_suite';
 const context=()=>globalThis.SillyTavern.getContext();
 let busy=false, pending=null, panel=null, savedEntries=[];
-let loadSeq=0;
+let loadSeq=0, autoTimer=null, autoRetries=0;
+const META='nocturne_memory_cursor_v2';
 const core=await import('/script.js');
 const generating=()=>typeof core.isGenerating==='function'?core.isGenerating():Boolean(core.is_send_press||document.body?.getAttribute('data-generating')==='true');
 const char=ctx=>!ctx.groupId&&ctx.characterId!=null?ctx.characters?.[ctx.characterId]:null;
@@ -11,13 +12,27 @@ function config(ctx) {
   root[KEY]??={};
   root[KEY].memory??={};
   const s=root[KEY].memory;
-  s.prompt??=DEFAULT_PROMPT; s.books??={};
+  s.prompt??=DEFAULT_PROMPT; s.books??={}; s.auto??={}; s.blocked??={};
+  if(s.prompt.includes('обновления существующих записей в этой версии не выполняются.'))s.prompt=s.prompt.replace('обновления существующих записей в этой версии не выполняются.','явно подтверждённые изменения можно предложить как update по UID.');
   return s;
 }
 function scope(ctx){const c=char(ctx);const id=ctx.chatId??ctx.getCurrentChatId?.()??c?.chat;if(!c?.avatar||id==null||id===''||ctx.mainApi!=='openai')return null;return {avatar:c.avatar,chatId:String(id),name:c.name||'Character'};}
 const same=(a,b)=>a&&b&&a.avatar===b.avatar&&a.chatId===b.chatId;
 const $=k=>panel.querySelector('[data-nm="'+k+'"]');
-const status=t=>{$('status').textContent=t;};
+const status=t=>{if(panel)$('status').textContent=t;};
+const allRows=ctx=>collectMessages(ctx.chat||[],Infinity);
+const cursor=ctx=>ctx.chatMetadata?.[META];
+const isAuto=(ctx,sc)=>!!sc&&config(ctx).auto[sc.avatar]===true;
+const blocked=(ctx,sc)=>config(ctx).blocked[sc.avatar]||[];
+function batchState(ctx){return nextBatch(allRows(ctx),cursor(ctx),50);}
+async function advance(job){
+  if(!job.progress)return;
+  validateScope(job.scope);const ctx=context(),rows=allRows(ctx);
+  if(fingerprint(rows.slice(0,job.progress.count))!==job.progress.hash)throw Error('История изменилась; курсор не обновлён.');
+  if(!ctx.chatMetadata||typeof ctx.saveMetadata!=='function')throw Error('Недоступно сохранение метаданных чата.');
+  ctx.chatMetadata[META]=job.progress;await ctx.saveMetadata();
+}
+function pauseAuto(sc,error){const ctx=context();if(same(sc,scope(ctx))){config(ctx).auto[sc.avatar]=false;ctx.saveSettingsDebounced();status('Автопамять остановлена: '+error+'. Включи её снова после проверки.');}}
 function discard(){pending=null;$('result').value='';$('drafts').replaceChildren();$('save').disabled=true;}
 function refresh(){
   if(!panel)return;
@@ -33,6 +48,10 @@ function refresh(){
   $('import').disabled=busy||!sc;
   $('discard').disabled=busy||!pending;
   $('reload').disabled=busy||!sc;
+  const state=sc?batchState(ctx):null;
+  $('auto').checked=isAuto(ctx,sc);$('auto').disabled=busy||!sc;
+  $('cursor-reset').disabled=busy||!sc||!!pending;
+  $('progress').textContent=!state?'Нет активного чата.':state.changed?'История обработанных сообщений изменилась. Автоанализ приостановлен; установи новую точку отсчёта.':'Новых сообщений: '+state.remaining+' · до автоанализа: '+Math.max(0,50-state.remaining)+'.';
 }
 function validateScope(sc){if(!same(sc,scope(context())))throw Error('Чат изменился. Повтори анализ в нужном чате.');}
 async function readBook(ctx,name){
@@ -40,74 +59,101 @@ async function readBook(ctx,name){
   if(!data?.entries||typeof data.entries!=='object'||Array.isArray(data.entries))throw Error('Не удалось прочитать лорбук. Запись отменена.');
   return data;
 }
-async function analyze(){
-  if(busy||generating())return;
-  discard(); const ctx=context(), sc=scope(ctx);
-  if(!sc)return;
-  const rows=collectMessages(ctx.chat||[],50);
-  if(!rows.some(r=>r.role==='user')){status('Нет пользовательских сообщений для анализа.');return;}
-  busy=true;refresh();status('Анализ последних '+rows.length+' сообщений текущей моделью…');
+function makeJob(ctx,sc,manual){
+  const all=allRows(ctx),state=batchState(ctx);
+  if(state.changed)throw Error('История изменилась. Установи новую точку отсчёта в настройках памяти.');
+  const rows=state.rows;
+  return {scope:sc,rows,book:config(ctx).books[sc.avatar],progress:makeCursor(all,state.start+rows.length),manual};
+}
+function assertJob(job){
+  validateScope(job.scope);
+  const all=allRows(context());
+  if(job.progress&&fingerprint(all.slice(0,job.progress.count))!==job.progress.hash)throw Error('Сообщения были изменены после анализа.');
+  const ids=new Map(all.map(r=>[r.id,r]));
+  if(job.rows.some(r=>JSON.stringify(r)!==JSON.stringify(ids.get(r.id))))throw Error('Источники были изменены после анализа.');
+}
+async function analyze(automatic=false){
+  if(busy||generating()||(automatic&&pending))return;
+  const ctx=context(),sc=scope(ctx);if(!sc)return;
+  let job;
+  try{job=makeJob(ctx,sc,!automatic);}catch(e){if(automatic)pauseAuto(sc,e.message);else status(e.message);refresh();return;}
+  if(automatic&&(!isAuto(ctx,sc)||job.rows.length<50))return;
+  if(!job.rows.some(r=>r.role==='user')){status('Нет новых пользовательских сообщений для анализа.');return;}
+  if(!automatic)discard();
+  busy=true;refresh();status((automatic?'Автоматический анализ ':'Анализ ')+job.rows.length+' новых сообщений текущей моделью…');
   try{
-    const s=config(ctx),book=s.books[sc.avatar], data=book?await readBook(ctx,book):{entries:{}};
-    const existing=Object.values(data.entries).map(e=>({title:e.comment,content:e.content})).slice(-100);
-    validateScope(sc);
-    const raw=await ctx.generateRaw({systemPrompt:s.prompt+'\n\n'+OUTPUT_RULES,prompt:JSON.stringify({messages:rows,existing_memories:existing}),responseLength:2500,trimNames:false,prefill:''});
-    validateScope(sc);
-    const records=newOnly(validateResult(raw,rows),data.entries);
-    if(!records.length){status('Новых воспоминаний нет. Ничего не записано.');return;}
-    pending={scope:sc,rows,book};
-    showDrafts(records);
-    status('Найдено '+records.length+' записей. Проверь карточки, при необходимости исправь или удали записи. Сохранение только по кнопке.');
-  }catch(e){status('Ошибка: '+(e?.message||String(e)));}finally{busy=false;refresh();}
+    const s=config(ctx),data=job.book?await readBook(ctx,job.book):{entries:{}};
+    job.snapshots=Object.fromEntries(Object.entries(data.entries).map(([uid,e])=>[uid,snapshotEntry(e)]));
+    const existing=Object.values(data.entries).map(e=>({uid:e.uid,title:e.comment,content:e.content,keywords:e.key,locked:!canUpdate(e),disabled:!!e.disable}));
+    // Refuse huge unbounded inputs instead of silently dropping old memories.
+    if(JSON.stringify(existing).length>180000)throw Error('Лорбук слишком большой для полного сравнения в этой сборке.');
+    assertJob(job);
+    const raw=await ctx.generateRaw({systemPrompt:s.prompt+'\n\n'+QUALITY_RULES+'\n\n'+OUTPUT_RULES,prompt:JSON.stringify({messages:job.rows,existing_memories:existing}),responseLength:3000,trimNames:false,prefill:''});
+    assertJob(job);
+    const records=filterRecords(validateResult(raw,job.rows),data.entries,blocked(ctx,sc));
+    if(!records.length){await advance(job);status('Новых значимых воспоминаний нет. Обработано '+job.rows.length+' сообщений.');return;}
+    if(automatic){
+      const n=await commitRecords(job,records);
+      await advance(job);status('Автопамять: сохранено или обновлено '+n+' записей. Обработано '+job.rows.length+' сообщений.');
+      if(document.getElementById('nocturne-dashboard')?.open)await loadArchive();
+    }else{
+      pending=job;showDrafts(records);status('Найдено '+records.length+' операций. Проверь карточки и сохрани.');
+    }
+  }catch(e){if(automatic)pauseAuto(sc,e?.message||String(e));else status('Ошибка: '+(e?.message||String(e)));}
+  finally{busy=false;refresh();}
 }
 async function verifiedRead(ctx,name){
   const r=await fetch('/api/worldinfo/get',{method:'POST',headers:ctx.getRequestHeaders(),body:JSON.stringify({name}),cache:'no-cache'});
   if(!r.ok)throw Error('Чтение World Info: HTTP '+r.status);
   return await r.json();
 }
-async function save(){
-  if(busy||generating()||!pending)return;
-  const job=pending,ctx=context();busy=true;refresh();
-  try{
-    validateScope(job.scope);
-    const records=validateResult(JSON.stringify({create:readDrafts()}),job.rows);
-    if(!records.length){discard();status('Ничего не сохранено.');return;}
-    const wi=await import('/scripts/world-info.js');
-    if(typeof wi.createWorldInfoEntry!=='function'||typeof wi.charUpdateAddAuxWorld!=='function')throw Error('Эта версия ST не предоставляет необходимые функции World Info.');
-    validateScope(job.scope);
-    const s=config(ctx);
-    let name=s.books[job.scope.avatar];
-    if(name!==job.book)throw Error('Целевой лорбук изменился. Повтори анализ.');
-    let data;
-    if(!name){
-      await ctx.updateWorldInfoList();
-      validateScope(job.scope);
-      const base='Nocturne - '+job.scope.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,45)+' Memory';
-      const names=new Set(ctx.getWorldInfoNames().map(n=>n.toLowerCase()));
-      name=base;let i=2;while(names.has(name.toLowerCase()))name=base+' ('+i+++')';
-      data={entries:{}};
-      // Save populated book in one operation; never create an empty intermediate file.
-    }else data=await readBook(ctx,name);
-    validateScope(job.scope);
-    const next=structuredClone(data);
-    const fresh=newOnly(records,next.entries);
-    if(!fresh.length){await wi.charUpdateAddAuxWorld(job.scope.avatar,name);ctx.saveSettingsDebounced();discard();status('Все записи уже существуют. Ничего не добавлено.');await loadArchive();return;}
-    const added=[];
-    for(const m of fresh){
-      const e=wi.createWorldInfoEntry(name,next);
-      if(!e)throw Error('Не удалось выделить UID.');
+async function commitRecords(job,records){
+  const ctx=context();assertJob(job);
+  const wi=await import('/scripts/world-info.js');
+  if(typeof wi.createWorldInfoEntry!=='function'||typeof wi.charUpdateAddAuxWorld!=='function')throw Error('Нет необходимых функций World Info.');
+  assertJob(job);
+  let name=config(ctx).books[job.scope.avatar];
+  if(name!==job.book)throw Error('Целевой лорбук изменился.');
+  let data;
+  if(!name){
+    await ctx.updateWorldInfoList();assertJob(job);
+    const base='Nocturne - '+job.scope.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,45)+' Memory';
+    const names=new Set(ctx.getWorldInfoNames().map(n=>n.toLowerCase()));
+    name=base;let i=2;while(names.has(name.toLowerCase()))name=base+' ('+i+++')';
+    data={entries:{}};
+  }else data=await readBook(ctx,name);
+  assertJob(job);
+  const next=structuredClone(data),fresh=filterRecords(records,next.entries,blocked(ctx,job.scope));
+  const added=[];
+  for(const m of fresh){
+    let e;
+    if(m.uid!==undefined){
+      e=next.entries[String(m.uid)];
+      if(!canUpdate(e)||job.snapshots?.[String(m.uid)]!==snapshotEntry(e))throw Error('Запись изменилась после анализа; обновление отменено.');
+      Object.assign(e,{comment:'['+m.type.toUpperCase()+'] '+m.title,content:m.content,key:m.keywords});
+      e.nocturne={...e.nocturne,type:m.type,updatedAt:new Date().toISOString(),chatId:job.scope.chatId,sources:m.sources};
+    }else{
+      e=wi.createWorldInfoEntry(name,next);if(!e)throw Error('Не удалось выделить UID.');
       Object.assign(e,{comment:'['+m.type.toUpperCase()+'] '+m.title,content:m.content,key:m.keywords,keysecondary:[],constant:false,selective:false,vectorized:false,position:0,order:100,disable:false,probability:100,useProbability:true,preventRecursion:true,excludeRecursion:true,matchWholeWords:false,caseSensitive:false});
       e.nocturne={type:m.type,chatId:job.scope.chatId,sources:m.sources,createdAt:new Date().toISOString()};
-      added.push(e);
     }
-    status('Записываю '+added.length+' воспоминаний в '+name+'…');
-    await persist(ctx,name,next,added);
+    added.push(e);
+  }
+  if(added.length){
+    assertJob(job);await persist(ctx,name,next,added);
     config(ctx).books[job.scope.avatar]=name;job.book=name;ctx.saveSettingsDebounced();
-    status('Запись подтверждена. Привязываю лорбук к карточке…');
-    await wi.charUpdateAddAuxWorld(job.scope.avatar,name);
-    ctx.saveSettingsDebounced();
-    discard();status('Сервер подтвердил: сохранено '+added.length+' записей в '+name+'. Лорбук привязан к карточке.');await loadArchive();
-  }catch(e){status('Ошибка: '+(e?.message||String(e)));}finally{busy=false;refresh();}
+  }
+  if(added.length||job.book){await wi.charUpdateAddAuxWorld(job.scope.avatar,name);ctx.saveSettingsDebounced();}
+  assertJob(job);return added.length;
+}
+async function save(){
+  if(busy||generating()||!pending)return;
+  const job=pending;busy=true;refresh();
+  try{
+    const records=validateResult(JSON.stringify(packRecords(readDrafts())),job.rows);
+    const n=records.length?await commitRecords(job,records):0;
+    await advance(job);discard();status('Сохранено или обновлено записей: '+n+'.');await loadArchive();
+  }catch(e){status('Ошибка: '+(e?.message||String(e)));}finally{busy=false;refresh();scheduleAuto();}
 }
 async function persist(ctx,name,data,expected){
   // Use native save (cache and event), then independent server readback and editor refresh.
@@ -124,7 +170,7 @@ function showDrafts(records){
   $('drafts').replaceChildren();
   for(const m of records){
     const card=document.createElement('article');card.className='noc-memory-card';
-    const type=document.createElement('small');type.textContent=labels[m.type]+' · источники '+m.sources.join(', ');
+    const type=document.createElement('small');type.textContent=(m.uid===undefined?'Новая · ':'Обновление #'+m.uid+' · ')+labels[m.type]+' · источники '+m.sources.join(', ');
     const title=field('input',m.title,'Заголовок'), content=field('textarea',m.content,'Воспоминание'), keys=field('input',m.keywords.join(', '),'Ключи через запятую');
     card.append(type,title,content,keys,button('Убрать из черновика',()=>card.remove()));
     card.read=()=>({...m,title:title.value,content:content.value,keywords:keys.value.split(',').map(k=>k.trim()).filter(Boolean)});
@@ -153,7 +199,7 @@ function renderArchive(){
   const q=$('search').value.toLowerCase().trim();$('archive').replaceChildren();
   for(const e of savedEntries.filter(e=>[e.comment,e.content,...(e.key||[])].join(' ').toLowerCase().includes(q))){
     const card=document.createElement('article');card.className='noc-memory-card';
-    const title=document.createElement('b');title.textContent=e.comment||'Воспоминание';
+    const title=document.createElement('b');title.textContent=(e.disable?'[Отключено] ':'')+(e.nocturne?.locked?'🔒 ':'')+(e.comment||'Воспоминание');
     const body=document.createElement('div');body.textContent=e.content;
     const keys=document.createElement('small');keys.textContent=(e.key||[]).join(', ');
     card.append(title,body,keys);
@@ -175,11 +221,27 @@ async function editEntry(e,sc,patch){
     validateScope(sc);const ctx=context(),name=config(ctx).books[sc.avatar];const data=await readBook(ctx,name);
     validateScope(sc);const live=data.entries[String(e.uid)];
     if(!live||live.content!==e.content||live.comment!==e.comment)throw Error('Запись изменилась. Обнови список.');
-    if(patch){if(patch.content!==undefined&&(!patch.content.trim()||/\{\{|\}\}/.test(patch.content)))throw Error('Пустое или недопустимое содержание.');Object.assign(live,patch);}else delete data.entries[String(e.uid)];
+    if(patch){if(patch.content!==undefined&&(!patch.content.trim()||/\{\{|\}\}/.test(patch.content)))throw Error('Пустое или недопустимое содержание.');Object.assign(live,patch);if(patch.content!==undefined)live.nocturne={...live.nocturne,locked:true};}else delete data.entries[String(e.uid)];
     const saved=await persist(ctx,name,data,patch?[live]:[]);
     if(!patch&&Object.hasOwn(saved.entries,String(e.uid)))throw Error('Удаление не подтверждено.');
+    if(!patch){const s=config(ctx);s.blocked[sc.avatar]=[...new Set([...blocked(ctx,sc),normalize(e.content)])];ctx.saveSettingsDebounced();}
     await loadArchive();
   }catch(e){$('archive-status').textContent='Ошибка: '+e.message;}finally{busy=false;refresh();}
+}
+function scheduleAuto(){
+  if(autoTimer!==null)clearTimeout(autoTimer);
+  const ctx=context(),sc=scope(ctx);
+  if(!isAuto(ctx,sc)||pending||busy)return;
+  autoRetries=0;
+  const tick=()=>{
+    autoTimer=null;const live=context();
+    if(!same(sc,scope(live))||!isAuto(live,sc)||pending||busy)return;
+    if(generating()){if(++autoRetries<15)autoTimer=setTimeout(tick,500);return;}
+    const state=batchState(live);
+    if(state.changed){pauseAuto(sc,'изменена обработанная история');refresh();return;}
+    if(state.remaining>=50)void analyze(true);
+  };
+  autoTimer=setTimeout(tick,1000);
 }
 export function initMemory(){
   const parent=document.querySelector('#nocturne-suite-settings .inline-drawer-content');if(!parent||document.getElementById('nocturne-memory-alpha'))return;
@@ -190,14 +252,16 @@ export function initMemory(){
   <p data-nm="archive-status"></p><input data-nm="search" class="text_pole" placeholder="Поиск воспоминаний">
   <div data-nm="archive"></div>
   <hr><h3>Новое запоминание</h3>
-  <button type="button" class="menu_button" data-nm="analyze">Проанализировать до 50 сообщений</button><small data-nm="availability"></small>
-  <small>Один платный запрос к активной модели. Сохранение только по подтверждению.</small>
+  <label class="checkbox_label"><input type="checkbox" data-nm="auto"> Автопамять каждые 50 новых сообщений для этой карточки</label>
+  <small data-nm="progress"></small><button type="button" class="menu_button" data-nm="cursor-reset">Начать отсчёт с текущего момента</button>
+  <button type="button" class="menu_button" data-nm="analyze">Проанализировать до 50 новых сообщений</button><small data-nm="availability"></small>
+  <small>Один платный запрос к активной модели. Ручной режим — предпросмотр; автоматический — сохранение без подтверждения.</small>
   <p data-nm="status" role="status">Готово к анализу.</p>
   <div data-nm="drafts"></div>
   <button type="button" class="menu_button" data-nm="save" disabled>Сохранить выбранные воспоминания</button><button type="button" class="menu_button" data-nm="discard" disabled>Отменить черновик</button>
   <details><summary>Восстановить предыдущий результат без API</summary><textarea data-nm="result" class="text_pole" rows="5" placeholder="Вставь JSON предыдущего анализа"></textarea><button type="button" class="menu_button" data-nm="import">Загрузить в предпросмотр</button></details>
   <details><summary>Промпт анализатора</summary><textarea data-nm="prompt" class="text_pole" rows="8"></textarea><button type="button" class="menu_button" data-nm="reset">Сбросить промпт</button></details>
-  <small>Автоматический режим пока отключён.</small>`;
+  <small>Автоанализ работает только в открытом личном чате. Ошибка останавливает автоматический режим; ручные правки защищены.</small>`;
   const dlg=document.createElement('dialog');dlg.id='nocturne-dashboard';
   dlg.innerHTML='<header><b><i class="fa-solid fa-moon"></i> Nocturne Suite</b><button type="button" class="menu_button" data-close aria-label="Закрыть">✕</button></header><div class="noc-dashboard-body"></div>';
   const body=dlg.querySelector('.noc-dashboard-body');body.append(panel);document.body.append(dlg);
@@ -211,22 +275,25 @@ export function initMemory(){
   body.append(timePanel);
   function selectTab(tab){panel.hidden=tab!=='memory';timePanel.hidden=tab!=='time';memTab.setAttribute('aria-pressed',String(tab==='memory'));timeTab.setAttribute('aria-pressed',String(tab==='time'));}
   selectTab('memory');
-  const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.innerHTML='<div class="list-group-item flex-container flexGap5 interactable extensionsMenuExtensionButton" tabindex="0" role="button"><i class="fa-solid fa-moon"></i> Nocturne Suite</div>';item.addEventListener('click',()=>{open();});item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);};
+  const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable extensionsMenuExtensionButton';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<i class="fa-solid fa-moon"></i><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
+  $('auto').onchange=()=>{const ctx=context(),sc=scope(ctx);if(!sc)return;config(ctx).auto[sc.avatar]=$('auto').checked;ctx.saveSettingsDebounced();refresh();if(isAuto(ctx,sc))scheduleAuto();};
+  $('cursor-reset').onclick=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;if(!confirm('Пропустить все текущие необработанные сообщения? Существующие воспоминания останутся.'))return;try{const all=allRows(ctx);await advance({scope:sc,progress:makeCursor(all,all.length)});status('Новая точка отсчёта установлена.');}catch(e){status('Ошибка: '+e.message);}refresh();};
   $('reload').onclick=loadArchive;$('search').oninput=renderArchive;$('discard').onclick=()=>{discard();status('Черновик отменён.');refresh();};
   $('book').onchange=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;const name=$('book').value;if(name)config(ctx).books[sc.avatar]=name;else delete config(ctx).books[sc.avatar];ctx.saveSettingsDebounced();await loadArchive();};
-  $('import').onclick=()=>{try{const ctx=context(),sc=scope(ctx);if(!sc||busy)return;const rows=collectMessages(ctx.chat||[],50);const records=validateResult($('result').value,rows);pending={scope:sc,rows,book:config(ctx).books[sc.avatar]};showDrafts(records);status('Загружено '+records.length+' записей без API.');refresh();}catch(e){status('Ошибка импорта: '+e.message);}};
+  $('import').onclick=()=>{try{const ctx=context(),sc=scope(ctx);if(!sc||busy)return;const rows=collectMessages(ctx.chat||[],50);const records=validateResult($('result').value,rows);if(records.some(m=>m.uid!==undefined))throw Error('Импорт обновлений не поддерживается.');pending={scope:sc,rows,book:config(ctx).books[sc.avatar]};showDrafts(records);status('Загружено '+records.length+' записей без API.');refresh();}catch(e){status('Ошибка импорта: '+e.message);}};
   $('prompt').value=config(context()).prompt;
   $('prompt').addEventListener('change',()=>{const ctx=context();config(ctx).prompt=$('prompt').value;ctx.saveSettingsDebounced();});
   $('reset').addEventListener('click',()=>{const ctx=context();config(ctx).prompt=DEFAULT_PROMPT;$('prompt').value=DEFAULT_PROMPT;ctx.saveSettingsDebounced();});
-  $('analyze').addEventListener('click',analyze);$('save').addEventListener('click',save);
+  $('analyze').addEventListener('click',()=>analyze(false));$('save').addEventListener('click',save);
   const ctx=context(),on=(key,fn)=>{if(ctx.eventTypes[key])ctx.eventSource.on(ctx.eventTypes[key],fn);};
-  on('CHAT_CHANGED',()=>{discard();savedEntries=[];renderArchive();status('Чат изменился.');refresh();if(dlg.open)loadArchive();});
-  on('MAIN_API_CHANGED',()=>{discard();refresh();});
+  on('CHAT_CHANGED',()=>{clearTimeout(autoTimer);autoTimer=null;discard();savedEntries=[];renderArchive();status('Чат изменился.');refresh();if(dlg.open)loadArchive();scheduleAuto();});
+  on('MAIN_API_CHANGED',()=>{clearTimeout(autoTimer);autoTimer=null;discard();refresh();});
   // Read ST's live state rather than latching GENERATION_STARTED (also emitted on dry runs).
   const deferRefresh=()=>{refresh();setTimeout(refresh,100);};
   for(const event of ['GENERATION_STARTED','GENERATION_AFTER_COMMANDS','GENERATION_ENDED','GENERATION_STOPPED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','CHARACTER_SELECTED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,deferRefresh);
   if(document.body)new MutationObserver(refresh).observe(document.body,{attributes:true,attributeFilter:['data-generating']});
+  on('GENERATION_ENDED',scheduleAuto);on('CHARACTER_MESSAGE_RENDERED',scheduleAuto);
   panel.addEventListener('pointerenter',refresh);
   refresh();
 }
