@@ -1,4 +1,4 @@
-import {localDate,dayNumber,cycleInfo,validatePeriod,validTime,dueEvents,calendarContext,monthCells} from './calendar-core.js';
+import {localDate,dayNumber,cycleInfo,validatePeriod,validTime,dueEvents,calendarContext,monthCells,WEEKDAYS,validateRoutine,activeRoutines} from './calendar-core.js';
 const KEY='nocturne_suite_calendar';
 const ctx=()=>globalThis.SillyTavern.getContext();
 const avatar=c=>!c.groupId&&c.characterId!=null?c.characters?.[c.characterId]?.avatar:null;
@@ -6,7 +6,7 @@ const makeId=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math
 function data(c=ctx()){
  const root=c.extensionSettings;root.nocturne_suite??={};
  const d=root.nocturne_suite.calendar??={};
- d.events??=[];d.periods??=[];d.sharing??={};d.defaultLength??=28;
+ d.events??=[];d.periods??=[];d.routines??=[];d.sharing??={};d.defaultLength??=28;
  return d;
 }
 function sharing(c=ctx()){
@@ -17,11 +17,11 @@ export function clearCalendar(c=ctx()){if(c.extensionPrompts)delete c.extensionP
 export function applyCalendar(c,type){
  clearCalendar(c);
  if(c.mainApi!=='openai'||!avatar(c)||!['normal','regenerate','swipe'].includes(type||'normal'))return;
- const share=sharing(c);if(!share.events&&!share.cycle)return;
- const text=calendarContext(data(c),share,localDate());
+ const share=sharing(c);if(!share.events&&!share.cycle&&!share.routine)return;
+ const now=new Date();const text=calendarContext(data(c),share,localDate(now),now);
  if(text)c.setExtensionPrompt(KEY,text,1,0,false,0);
 }
-let root=null, selected=localDate(), month=new Date().getMonth(), year=new Date().getFullYear(), editEvent=null, editPeriod=null;
+let root=null, selected=localDate(), month=new Date().getMonth(), year=new Date().getFullYear(), editEvent=null, editPeriod=null, editRoutine=null;
 const $=k=>root.querySelector('[data-ncal="'+k+'"]');
 const message=t=>{$('status').textContent=t;};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
@@ -38,6 +38,7 @@ function render(){
  $('selected').textContent=new Date(selected+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'});
  $('share-events').checked=!!share.events;$('share-cycle').checked=!!share.cycle;
  $('share-events').disabled=!id;$('share-cycle').disabled=!id;
+ $('share-routine').checked=!!share.routine;$('share-routine').disabled=!id;renderRoutine();
  $('scope').textContent=id?'Передача текущей карточке: '+(c.characters?.[c.characterId]?.name||id):'Выбери личный чат для передачи контекста.';
  const cycle=cycleInfo(d.periods,today,d.defaultLength);
  $('cycle-info').textContent=cycle?'День цикла: '+cycle.day+' · '+(cycle.active?'начало отмечено, окончание '+(cycle.end||'не указано'):'менструация закончилась')+' · следующая ориентировочно '+cycle.next+(cycle.remaining<0?' (расчётная дата прошла)':'')+' · '+(cycle.samples?'среднее '+cycle.length+' дн. по '+cycle.samples+' интервалам':'заданная длина '+cycle.length+' дн.'):'Отметь дату начала первой менструации.';
@@ -72,6 +73,35 @@ function render(){
  const reminders=$('reminders');reminders.replaceChildren();
  if(!due.length)reminders.append(el('small','Нет ожидающих напоминаний.'));
  for(const e of due.sort((a,b)=>a.date.localeCompare(b.date))){const row=el('div',null,'noc-cal-reminder');row.append(el('span',e.date+(e.time?' '+e.time:'')+' · '+e.title),btn('Готово',()=>{e.done=true;save();render();}));reminders.append(row);}
+}
+function resetRoutine(){
+ editRoutine=null;$('rtitle').value='';$('rstart').value='10:00';$('rend').value='17:00';$('rshare').checked=true;
+ for(const b of $('rdays').children)b.setAttribute('aria-pressed',String(Number(b.dataset.day)<=5));
+ $('rsave').textContent='Добавить в расписание';
+}
+function renderRoutine(){
+ const d=data(),active=new Set(activeRoutines(d.routines).map(r=>r.id));
+ const list=$('rlist');list.replaceChildren();
+ if(!d.routines.length)list.append(el('small','Пока нет регулярных дел. Добавь, например, рабочие часы.'));
+ for(const r of [...d.routines].sort((a,b)=>a.start.localeCompare(b.start))){
+  const card=el('article',null,'noc-routine-card'+(active.has(r.id)?' noc-routine-now':''));
+  const header=el('div',null,'noc-routine-head');header.append(el('span',r.start+' — '+r.end,'noc-routine-hours'),el('span',active.has(r.id)?'Сейчас по плану':r.share?'По расписанию':'Личное','noc-routine-tag'));
+  card.append(header,el('b',r.title),el('small',r.days.map(n=>WEEKDAYS[n-1]).join(' · ')+(r.end<r.start?' · до следующего дня':'')+(!r.share?' · не передаётся модели':'')));
+  const actions=el('div',null,'noc-card-actions');
+  actions.append(btn('Изменить',()=>{
+   editRoutine=r.id;$('rtitle').value=r.title;$('rstart').value=r.start;$('rend').value=r.end;$('rshare').checked=r.share;
+   for(const b of $('rdays').children)b.setAttribute('aria-pressed',String(r.days.includes(Number(b.dataset.day))));
+   $('rsave').textContent='Сохранить изменения';$('rform').open=true;
+  }),btn('Удалить',()=>{if(confirm('Удалить интервал расписания?')){d.routines=d.routines.filter(x=>x.id!==r.id);if(editRoutine===r.id)resetRoutine();save();renderRoutine();}}));card.append(actions);list.append(card);
+ }
+}
+function saveRoutine(){
+ try{
+  const d=data(),r=validateRoutine({id:editRoutine||makeId(),title:$('rtitle').value,start:$('rstart').value,end:$('rend').value,days:[...$('rdays').children].filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>Number(b.dataset.day)),share:$('rshare').checked});
+  const old=d.routines.find(x=>x.id===r.id);
+  if(!old&&d.routines.length>=100)throw Error('Максимум 100 интервалов расписания.');
+  if(old)Object.assign(old,r);else d.routines.push(r);save();resetRoutine();$('rform').open=false;renderRoutine();message('Расписание сохранено.');
+ }catch(e){message(e.message);}
 }
 function saveEvent(){
  try{
@@ -110,22 +140,32 @@ export function mountCalendar(parent){
  <label class="checkbox_label"><input type="checkbox" data-ncal="eremind"> Напоминание в открытой Tavern</label>
  <label class="checkbox_label"><input type="checkbox" data-ncal="eshare"> Разрешить передачу этого события персонажу</label>
  <div class="noc-card-actions"><button type="button" class="menu_button" data-ncal="esave">Добавить событие</button><button type="button" class="menu_button" data-ncal="ecancel">Очистить</button></div></details>
+ <hr><h3>Евино расписание</h3><small>Повторяющиеся дела по дням недели. Время берётся с устройства.</small>
+ <div data-ncal="rlist"></div>
+ <details data-ncal="rform"><summary>Добавить / изменить интервал</summary>
+ <label>Что запланировано<input class="text_pole" data-ncal="rtitle" maxlength="160" placeholder="Например, работа"></label>
+ <div class="noc-cal-fields"><label>С<input type="time" class="text_pole" data-ncal="rstart"></label><label>До<input type="time" class="text_pole" data-ncal="rend"></label></div>
+ <div class="noc-routine-days" data-ncal="rdays" role="group" aria-label="Дни недели"></div>
+ <label class="checkbox_label"><input type="checkbox" data-ncal="rshare"> Разрешить передачу персонажу</label>
+ <div class="noc-card-actions"><button type="button" class="menu_button" data-ncal="rsave">Добавить в расписание</button><button type="button" class="menu_button" data-ncal="rcancel">Очистить</button></div></details>
  <hr><h3>Напоминания</h3><div data-ncal="reminders"></div><small>При закрытой Tavern уведомления не приходят. Просроченные напоминания появятся при открытии.</small>
  <hr><h3>Цикл</h3><p data-ncal="cycle-info"></p><small>Прогноз приблизительный; не для контрацепции.</small>
  <label>Длина цикла до накопления истории (дни)<input type="number" min="1" max="120" class="text_pole" data-ncal="length"></label>
  <div class="noc-cal-fields"><label>Начало<input type="date" class="text_pole" data-ncal="pstart"></label><label>Окончание<input type="date" class="text_pole" data-ncal="pend"></label></div>
  <div class="noc-card-actions"><button type="button" class="menu_button" data-ncal="psave">Сохранить период</button><button type="button" class="menu_button" data-ncal="pcancel">Очистить</button></div>
  <details><summary>История цикла</summary><div data-ncal="periods"></div></details>
- <hr><h3>Передача контекста</h3><label class="checkbox_label"><input type="checkbox" data-ncal="share-events"> События сегодня и завтра</label><label class="checkbox_label"><input type="checkbox" data-ncal="share-cycle"> Данные менструального цикла</label>
+ <hr><h3>Передача контекста</h3><label class="checkbox_label"><input type="checkbox" data-ncal="share-events"> События сегодня и завтра</label><label class="checkbox_label"><input type="checkbox" data-ncal="share-cycle"> Данные менструального цикла</label><label class="checkbox_label"><input type="checkbox" data-ncal="share-routine"> Текущее Евино расписание</label>
  <small>По умолчанию выключено для каждой карточки. Включённые данные передаются в обычном запросе активному API. Хранятся в настройках ST на твоём сервере; в GitHub не отправляются.</small>
  <p role="status" data-ncal="status"></p>`;
  parent.append(root);resetEvent();resetPeriod();
+ for(const [i,name] of WEEKDAYS.entries()){const b=btn(name,()=>b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true')));b.dataset.day=String(i+1);$('rdays').append(b);}resetRoutine();
+ $('rsave').onclick=saveRoutine;$('rcancel').onclick=resetRoutine;
  $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('today').onclick=()=>{jump(localDate());resetEvent();resetPeriod();};
  $('esave').onclick=saveEvent;$('ecancel').onclick=resetEvent;$('psave').onclick=savePeriod;$('pcancel').onclick=resetPeriod;
  $('length').onchange=()=>{const v=Number($('length').value);if(Number.isInteger(v)&&v>=1&&v<=120){data().defaultLength=v;save();render();}else{message('Длина цикла должна быть от 1 до 120 дней.');$('length').value=data().defaultLength;}};
- for(const key of ['events','cycle'])$('share-'+key).onchange=()=>{const c=ctx(),id=avatar(c);if(!id)return;data(c).sharing[id]={...sharing(c),[key]:$('share-'+key).checked};clearCalendar(c);save();render();};
+ for(const key of ['events','cycle','routine'])$('share-'+key).onchange=()=>{const c=ctx(),id=avatar(c);if(!id)return;data(c).sharing[id]={...sharing(c),[key]:$('share-'+key).checked};clearCalendar(c);save();render();};
  const c=ctx();if(c.eventTypes.CHAT_CHANGED)c.eventSource.on(c.eventTypes.CHAT_CHANGED,()=>{clearCalendar();if(!root.hidden)render();});
- setInterval(checkReminders,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkReminders();if(!root.hidden)render();}});
+ setInterval(()=>{checkReminders();if(root&&!root.hidden)renderRoutine();},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkReminders();if(!root.hidden)render();}});
  checkReminders();render();return root;
 }
 export function refreshCalendar(){render();checkReminders();}
