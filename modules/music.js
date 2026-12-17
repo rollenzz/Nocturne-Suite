@@ -56,23 +56,37 @@ function fill(card,request,link,meta,error){
  row.append(cover,details);a.append(top,row);card.replaceChildren(a);
  if(error)card.append(el('small','noc-music-note',error));
 }
+// Resolve only cards near the viewport; opening a long chat must not flood the API.
+let viewport=null;
+const cardRequests=new WeakMap();
+function hydrate(card){
+ const data=cardRequests.get(card);
+ if(!data||data.started||!connected()||!card.isConnected||!active())return;
+ data.started=true;viewport?.unobserve(card);
+ const {request,link}=data,version=epoch;
+ resolve(request,link).then(meta=>{
+  if(version!==epoch||!card.isConnected||!active())return;
+  fill(card,request,link,meta,!meta&&!link?'Точное совпадение не найдено.':'');
+ }).catch(e=>{if(version===epoch&&card.isConnected&&active())fill(card,request,link,null,e.message+' — можно открыть ссылку.');});
+}
+function watchCard(card){
+ if(!connected())return;
+ if(typeof IntersectionObserver!=='function'){hydrate(card);return;}
+ viewport??=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting)hydrate(entry.target);
+ },{root:null,rootMargin:'150px'});
+ viewport.observe(card);
+}
 function makeCard(source,request,link){
  const card=el('span','noc-music-card');
- originals.set(card,source);
+ originals.set(card,source);cardRequests.set(card,{request,link,started:false});
  fill(card,request,link,null,connected()?'':link?'':'Подключи Spotify для точного поиска.');
- if(connected()){
-  const version=epoch;
-  resolve(request,link).then(meta=>{
-   if(version!==epoch||!card.isConnected||!active())return;
-   fill(card,request,link,meta,!meta&&!link?'Точное совпадение не найдено.':'');
-  }).catch(e=>{if(version===epoch&&card.isConnected&&active())fill(card,request,link,null,e.message+' — можно открыть ссылку.');});
- }
  return card;
 }
 function restore(chat){
  if(!chat)return;
  for(const card of chat.querySelectorAll('.noc-music-card')){
-  const old=originals.get(card);if(old)card.replaceWith(old);
+  viewport?.unobserve(card);const old=originals.get(card);if(old)card.replaceWith(old);
  }
 }
 let observed=null,observer=null,raf=0,generating=false,root=null,initialized=false,notice='';
@@ -113,10 +127,11 @@ function render(){
    if(changed){frag.append(document.createTextNode(n.data.slice(pos)));n.replaceWith(frag);}
   }
  }
+ for(const card of chat.querySelectorAll('.noc-music-card'))if(!cardRequests.get(card)?.started)watchCard(card);
 }
 function observe(){
  const chat=document.querySelector('#chat');if(chat===observed)return;
- observer?.disconnect();observed=chat;
+ observer?.disconnect();viewport?.disconnect();observed=chat;
  if(chat){observer=new MutationObserver(queue);observer.observe(chat,{childList:true,subtree:true,characterData:true});}
 }
 function rebuild(){restore(document.querySelector('#chat'));queue();}
@@ -144,7 +159,7 @@ export function initMusic(){
  const c=ctx(),on=(name,fn)=>{if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],fn);};
  on('GENERATION_STARTED',(_type,_opts,dryRun)=>{if(!dryRun)generating=true;});
  for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])on(name,()=>{generating=false;clearMusic();queue();});
- on('CHAT_CHANGED',()=>{generating=false;clearMusic();observe();queue();status();});
+ on('CHAT_CHANGED',()=>{generating=false;clearMusic();viewport?.disconnect();observe();queue();status();});
  on('APP_READY',()=>{observe();queue();status();});
  for(const name of ['CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED'])on(name,queue);
  finishCallback().then(ok=>{if(ok){notice='Spotify подключён.';const live=ctx();config(live).enabled=true;live.saveSettingsDebounced();resetCache();rebuild();}status();}).catch(e=>{notice=e.message;status();});
