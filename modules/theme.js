@@ -14,14 +14,49 @@ function current(c=ctx()){
 }
 const color=(s,fallback)=>/^#[0-9a-f]{6}$/i.test(s)?s:fallback;
 let root=null,chat=null,observer=null,seen=new WeakSet(),lastId=null,initialized=false,frame=0;
+let resizeObserver=null,observedBubbles=new Set(),layoutFrame=0;
+function setVar(row,key,value){if(row.style.getPropertyValue(key)!==value)row.style.setProperty(key,value);}
+function scheduleLayout(){if(layoutFrame)return;layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;layoutSwipes();});}
+function layoutSwipes(){
+ if(!chat)return;
+ const active=chat.classList.contains('noc-ios');
+ const targets=new Set();
+ for(const row of rows(chat)){
+  const bubble=row.querySelector(':scope > .mes_block > .mes_text');
+  const left=row.querySelector(':scope > .swipe_left'),right=row.querySelector(':scope > .swipeRightBlock');
+  const enabled=active&&row.getAttribute('is_user')==='false'&&row.getAttribute('is_system')!=='true'&&!!bubble&&!!left&&!!right;
+  const visible=el=>el&&!el.hidden&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none'&&Number(getComputedStyle(el).opacity)!==0;
+  const dock=enabled&&!bubble.querySelector('textarea,[contenteditable="true"]')&&getComputedStyle(bubble).display!=='none'&& (visible(left)||visible(right.querySelector('.swipe_right'))||visible(right.querySelector('.swipes-counter')));
+  row.classList.toggle('noc-swipe-docked',dock);
+  if(!dock)continue;
+  targets.add(bubble);
+  const b=bubble.getBoundingClientRect(),r=row.getBoundingClientRect();
+  if(b.width<1||b.height<1)continue;
+  setVar(row,'--noc-swipe-left',Math.round(b.left-r.left+5)+'px');
+  setVar(row,'--noc-swipe-right',Math.round(r.right-b.right+5)+'px');
+  setVar(row,'--noc-swipe-top',Math.round(b.bottom-r.top-30)+'px');
+ }
+ if(resizeObserver){for(const b of observedBubbles)if(!targets.has(b))resizeObserver.unobserve(b);for(const b of targets)if(!observedBubbles.has(b))resizeObserver.observe(b);}
+ observedBubbles=targets;
+}
+function toggleMessageTools(e){
+ if(!chat?.classList.contains('noc-ios')||e.defaultPrevented||e.target.closest('a,button,input,textarea,select,summary,[contenteditable="true"]')||globalThis.getSelection?.()?.isCollapsed===false)return;
+ const bubble=e.target.closest('.mes_text'),row=bubble?.closest('.mes[is_user]');
+ if(!row||row.getAttribute('is_system')==='true')return;
+ const open=!row.classList.contains('noc-tools-open');
+ for(const other of chat.querySelectorAll('.noc-tools-open'))other.classList.remove('noc-tools-open');
+ row.classList.toggle('noc-tools-open',open);scheduleLayout();
+}
 function rows(el){return [...el.querySelectorAll('.mes[mesid]')];}
 function markExisting(){if(chat)for(const m of rows(chat))seen.add(m);}
 function observe(){
  const next=document.querySelector('#chat');if(next===chat)return;
- observer?.disconnect();chat=next;seen=new WeakSet();markExisting();
+ observer?.disconnect();resizeObserver?.disconnect();observedBubbles.clear();chat?.removeEventListener('click',toggleMessageTools);chat=next;seen=new WeakSet();markExisting();
  if(!chat)return;
+ chat.addEventListener('click',toggleMessageTools);
+ if(typeof ResizeObserver==='function'){resizeObserver=new ResizeObserver(scheduleLayout);resizeObserver.observe(chat);}
  observer=new MutationObserver(()=>{
-  if(frame)return;frame=requestAnimationFrame(()=>{
+  scheduleLayout();if(frame)return;frame=requestAnimationFrame(()=>{
    frame=0;if(!chat)return;
    for(const m of rows(chat)){
     if(seen.has(m))continue;seen.add(m);
@@ -30,12 +65,12 @@ function observe(){
    }
   });
  });
- observer.observe(chat,{childList:true,subtree:true});
+ observer.observe(chat,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden']});
 }
 export function refreshTheme(reset=false){
  observe();const c=ctx(),sc=current(c);
  const id=sc?.id+'|'+(c.chatId??c.getCurrentChatId?.()??'');
- if(reset||id!==lastId){markExisting();lastId=id;}
+ if(reset||id!==lastId){markExisting();lastId=id;for(const row of chat?.querySelectorAll('.noc-tools-open')||[])row.classList.remove('noc-tools-open');}
  if(chat){
   const s=sc?.settings,active=!!s?.enabled;
   chat.classList.toggle('noc-ios',active);
@@ -47,6 +82,7 @@ export function refreshTheme(reset=false){
    chat.style.setProperty('--noc-'+key,color(value,fallback));
   }
  }
+ scheduleLayout();
  if(root){
   root.querySelector('[data-theme-scope]').textContent=sc?'Карточка: '+sc.name:'Открой личный чат персонажа.';
   for(const input of root.querySelectorAll('[data-theme-key]')){
@@ -68,7 +104,7 @@ export function mountTheme(parent){
  <label>Сообщения персонажа<input type="color" data-theme-key="characterColor"></label>
  <label>Фон переписки<input type="color" data-theme-key="background"></label></div>
  <button type="button" class="menu_button" data-theme-reset>Восстановить цвета и оформление</button>
- <small>Настройки отдельны для каждой карточки. Отключение возвращает стандартный вид Tavern. Старый экспериментальный Custom CSS необходимо удалить вручную.</small>`;
+ <small>Настройки отдельны для каждой карточки. Отключение возвращает стандартный вид Tavern. Нажми на бабл, чтобы открыть редактирование и служебные действия. Старый экспериментальный Custom CSS необходимо удалить вручную.</small>`;
  parent.append(root);
  for(const input of root.querySelectorAll('[data-theme-key]'))input.addEventListener('change',()=>{
   const c=ctx(),sc=current(c);if(!sc)return;
@@ -80,6 +116,7 @@ export function mountTheme(parent){
 }
 export function initTheme(){
  if(initialized)return;initialized=true;refreshTheme(true);
- const c=ctx();
+ const c=ctx();window.addEventListener('resize',scheduleLayout);document.fonts?.ready?.then(scheduleLayout);
+ for(const event of ['MESSAGE_SWIPED','MESSAGE_UPDATED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','GENERATION_ENDED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],scheduleLayout);
  for(const event of ['CHAT_CHANGED','APP_READY','CHARACTER_SELECTED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],()=>refreshTheme(true));
 }
