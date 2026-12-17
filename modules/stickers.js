@@ -1,4 +1,4 @@
-import {CATALOG,tag,splitMarkers,buildStickerPrompt,imageKind,matchFile} from './sticker-core.js';
+import {CATALOG,tag,splitMarkers,buildStickerPrompt,stickerPolicy,imageKind,matchFile} from './sticker-core.js';
 import {readStickerZip} from './sticker-zip.js';
 const KEY='nocturne_suite_stickers';
 const PACK=new URL('../Grumpy_Crow_.zip',import.meta.url);
@@ -34,13 +34,13 @@ function loadPack(retry=false){
  return loading;
 }
 export function clearStickers(c=ctx()){if(c.extensionPrompts)delete c.extensionPrompts[KEY];}
-export async function applyStickers(c,type){
+export async function applyStickers(c,type,history){
  clearStickers(c);if(!active(c)||!['normal','regenerate','swipe','continue'].includes(type||'normal'))return;
  const id=avatar(c),chatId=c.chatId??c.getCurrentChatId?.();
  if(!await loadPack())return;
  const live=ctx();
  if(avatar(live)!==id||(live.chatId??live.getCurrentChatId?.())!==chatId||!active(live))return;
- const prompt=buildStickerPrompt(ids());if(prompt)live.setExtensionPrompt(KEY,prompt,1,0,false,0);
+ const prompt=buildStickerPrompt(ids(),stickerPolicy(Array.isArray(history)?history:live.chat||[]));if(prompt)live.setExtensionPrompt(KEY,prompt,1,0,false,0);
 }
 const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
 function image(id){const el=make('img');el.src=urls.get(id);el.alt=catalog.get(id).name;el.title=catalog.get(id).meaning;el.draggable=false;return el;}
