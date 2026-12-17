@@ -79,3 +79,6 @@ Authorized unfinished calendar events now cover today and the next seven days in
 
 ## 0.5.0-alpha.9 — DeepSeek diagnostic
 The Time tab offers an opt-in one-shot local diagnostic of the next native DeepSeek nonstreaming request. It reports client-side reasoning settings, sizes of content and reasoning_content, exact duplicated-prefix and tag checks, and up to 600 characters of raw content returned by the Tavern backend. No extra API calls, request mutation, stored logs or response filtering. Temporary fetch observation is removed after one matching request, cancellation or two minutes. Classification tests passed; actual mobile capture and server-to-provider payload not verified.
+
+## 0.5.0-alpha.10 — emotionally coherent follow-ups
+Empty-send and follow-up swipe prompts now preserve the emotional tone and develop the current moment without paraphrasing the previous reply. Topic shifts are optional only in casual conversation when the previous topic is exhausted. Swipe variation is conditional on context, not a forced topic switch. No additional API calls, changes to stored chat, or changes to ordinary responses. Nine tests (70 assertions) passed in an isolated JS harness; model compliance remains to be verified in live conversation.
