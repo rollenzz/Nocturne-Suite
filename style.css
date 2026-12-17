@@ -54,3 +54,32 @@
 #extensionsMenu #nocturne-wand>i{flex:0 0 1.25em;text-align:center}
 #extensionsMenu #nocturne-wand>span{flex:1 1 auto;min-width:0;white-space:normal;word-break:normal}
 #nocturne-dashboard button[data-nm="cursor-reset"]{width:100%!important;margin:5px 0!important}
+
+/* Native menu icon class belongs only to the icon (ST makes it pointer-events:none). */
+#extensionsMenu #nocturne-wand{
+ pointer-events:auto!important;height:auto!important;min-height:40px!important;max-height:none!important;
+ flex:0 0 auto!important;align-items:center!important;gap:10px!important;
+ padding:8px 5px!important;cursor:pointer!important;
+}
+#extensionsMenu #nocturne-wand>.extensionsMenuExtensionButton{width:20px!important;height:20px!important;flex:0 0 20px!important;pointer-events:none!important}
+#extensionsMenu #nocturne-wand>span{pointer-events:none!important;white-space:nowrap}
+#nocturne-dashboard .noc-dashboard-nav button.menu_button{padding:8px 4px!important}
+#nocturne-dashboard #nocturne-calendar{min-width:0;--noc-period:rgba(155,63,95,.42);--noc-accent:#be879a}
+#nocturne-dashboard .noc-cal-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0}
+#nocturne-dashboard .noc-cal-head button{min-width:42px!important;flex:0 0 42px!important;font-size:1.3em}
+#nocturne-dashboard .noc-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;width:100%}
+#nocturne-dashboard .noc-cal-weekday{text-align:center;opacity:.75;font-size:.8em;padding:5px 0}
+#nocturne-dashboard button.noc-cal-day{appearance:none;box-sizing:border-box;display:flex;position:relative;flex-direction:column;align-items:center;justify-content:center;background:transparent;color:inherit;border:1px solid var(--SmartThemeBorderColor,#555);border-radius:7px;width:100%;min-width:0;height:43px;padding:3px;line-height:1.2;font:inherit;cursor:pointer}
+#nocturne-dashboard button.noc-cal-day.period{background:var(--noc-period)}
+#nocturne-dashboard button.noc-cal-day.prediction{border:1px dashed var(--noc-accent)}
+#nocturne-dashboard button.noc-cal-day.today{font-weight:700}
+#nocturne-dashboard button.noc-cal-day.selected{outline:2px solid var(--noc-accent);outline-offset:-2px}
+#nocturne-dashboard .noc-cal-dot{position:absolute;bottom:1px;font-size:12px;line-height:1;color:var(--noc-accent);pointer-events:none}
+#nocturne-dashboard .noc-cal-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#nocturne-dashboard .noc-cal-fields>label{min-width:0;font-size:.9em}
+#nocturne-dashboard #nocturne-calendar input[type=date],#nocturne-dashboard #nocturne-calendar input[type=time]{min-width:0;max-width:100%;font-size:1em}
+#nocturne-dashboard .noc-cal-reminder{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;overflow-wrap:anywhere}
+#nocturne-dashboard .noc-cal-reminder>span{min-width:0;flex:1}
+#nocturne-dashboard .noc-cal-reminder>button{flex:0 0 auto!important}
+#nocturne-dashboard #nocturne-calendar .checkbox_label{align-items:flex-start;margin:7px 0;white-space:normal}
+#nocturne-dashboard #nocturne-calendar .noc-card-actions{margin-bottom:9px!important}
