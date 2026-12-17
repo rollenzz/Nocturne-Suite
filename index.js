@@ -1,3 +1,4 @@
+import {initTheme,refreshTheme} from './modules/theme.js';
 import {applyContinuation,clearContinuation} from './modules/continuation.js';
 import {applyStickers,clearStickers} from './modules/stickers.js';
 import {applyCalendar,clearCalendar} from './modules/calendar.js';
@@ -69,7 +70,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.4.0-alpha.6</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.5.0-alpha.1</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Time Awareness</h4><label class="checkbox_label"><input type="checkbox" data-noc="enabled"> Включить временной контекст</label>
     <div data-noc="character"></div><label class="checkbox_label"><input type="checkbox" data-noc="bind"> Использовать для текущей карточки (во всех её личных чатах)</label>
     <label class="checkbox_label"><input type="checkbox" data-noc="history"> Разметка смены дней и пауз от 3 часов</label>
@@ -81,7 +82,7 @@ function mount() {
         const ctx=context(),s=settings(ctx),c=character(ctx);
         if(k==='bind'&&c) s.characters=e.target.checked?[...new Set([...s.characters,c.avatar])]:s.characters.filter(a=>a!==c.avatar);
         else if(k!=='bind')s[k]=e.target.checked;
-        ctx.saveSettingsDebounced();clearTime(ctx);refreshPanel();updatePreview(null,'Диагностика');
+        ctx.saveSettingsDebounced();clearTime(ctx);refreshPanel();refreshTheme(true);updatePreview(null,'Диагностика');
     });
     el.querySelector('[data-noc="check"]').addEventListener('click',()=>{
         const ctx=context();
@@ -92,7 +93,7 @@ function mount() {
     refreshPanel();
 }
 function init(){
-    const ctx=context();settings(ctx);mount();
+    const ctx=context();settings(ctx);mount();initTheme();
     const on=(name,fn)=>{if(ctx.eventTypes[name])ctx.eventSource.on(ctx.eventTypes[name],fn);};
     on('GENERATION_STARTED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
@@ -102,6 +103,6 @@ function init(){
     on('APP_READY',()=>{mount();refreshPanel();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.4.0-alpha.6 loaded');
+    console.info('[Nocturne] Suite 0.5.0-alpha.1 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
