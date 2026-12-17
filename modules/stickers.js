@@ -3,7 +3,7 @@ const KEY='nocturne_suite_stickers', DB='nocturne_stickers_v1', STORE='images', 
 const ctx=()=>globalThis.SillyTavern.getContext();
 const avatar=c=>!c.groupId&&c.characterId!=null?c.characters?.[c.characterId]?.avatar:null;
 const config=c=>{const r=c.extensionSettings;r.nocturne_suite??={};const s=r.nocturne_suite.stickers??={};s.enabled??={};return s;};
-const active=c=>!!avatar(c)&&c.mainApi==='openai'&&config(c).enabled[avatar(c)]!==false;
+const active=c=>!!avatar(c)&&c.mainApi==='openai'&&config(c).enabled[avatar(c)]===true;
 const urls=new Map(), ids=()=>new Set(urls.keys()), catalog=new Map(CATALOG.map(x=>[x.id,x]));
 let root=null, initialized=false, loading=null, observer=null, raf=0, launcher=null, picker=null, ioBusy=false;
 function openDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE);};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Хранилище заблокировано другой вкладкой.'));});}
@@ -17,7 +17,7 @@ async function loadAssets(){
 export function clearStickers(c=ctx()){if(c.extensionPrompts)delete c.extensionPrompts[KEY];}
 export async function applyStickers(c,type){
  clearStickers(c);if(!active(c)||!['normal','regenerate','swipe','continue'].includes(type||'normal'))return;
- const id=avatar(c);await loadAssets();const live=ctx();if(avatar(live)!==id||!active(live))return;
+ const id=avatar(c),chatId=c.chatId??c.getCurrentChatId?.();await loadAssets();const live=ctx();if(avatar(live)!==id||(live.chatId??live.getCurrentChatId?.())!==chatId||!active(live))return;
  const p=buildStickerPrompt(ids());if(p)live.setExtensionPrompt(KEY,p,1,0,false,0);
 }
 const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
@@ -42,7 +42,7 @@ function renderChat(){
  }
 }
 function queueRender(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;renderChat();});}
-function insert(id,close){if(!active(ctx())||!urls.has(id))return;const input=document.querySelector('#send_textarea');if(!input)return;const start=input.selectionStart??input.value.length,end=input.selectionEnd??start;const prefix=start>0&&!/\s/.test(input.value[start-1])?' ':'';input.setRangeText(prefix+tag(id),start,end,'end');input.dispatchEvent(new Event('input',{bubbles:true}));if(close)close();input.focus();}
+function insert(id,close){if(!active(ctx())||!urls.has(id)){status('Включи стикеры для текущей карточки в настройках набора.');$('setup').open=true;return;}const input=document.querySelector('#send_textarea');if(!input)return;const start=input.selectionStart??input.value.length,end=input.selectionEnd??start;const prefix=start>0&&!/\s/.test(input.value[start-1])?' ':'';input.setRangeText(prefix+tag(id),start,end,'end');input.dispatchEvent(new Event('input',{bubbles:true}));if(close)close();input.focus();}
 function makeGrid(target,forPicker=false){
  target.replaceChildren();for(const x of CATALOG){if(forPicker&&!urls.has(x.id))continue;
  const card=make('div',null,'noc-sticker-card');
@@ -66,12 +66,12 @@ export function refreshStickers(){
 }
 async function wikiFetch(url){
  const u=new URL(url);if(u.protocol!=='https:'||!(u.hostname==='wiki.gg'||u.hostname.endsWith('.wiki.gg')))throw Error('Неожиданный адрес источника');
- const r=await fetch(u.href,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);let r;try{r=await fetch(u.href,{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});}finally{clearTimeout(timeout);}
  if(!r.ok)throw Error('Wiki: HTTP '+r.status);return r;
 }
 async function downloadPack(){
  if(ioBusy)return;ioBusy=true;
- const b=$('download');b.disabled=true;$('bulk').disabled=true;let added=0;const errors=[];
+ const b=$('download');b.disabled=true;$('bulk').disabled=true;const initialAvatar=avatar(ctx());let added=0;const errors=[];
  try{
   await loadAssets();
   const missing=CATALOG.filter(x=>!urls.has(x.id));
@@ -95,12 +95,12 @@ async function downloadPack(){
     const r=await wikiFetch(f.url),blob=await r.blob();
     if(blob.size>MAX||imageKind(new Uint8Array(await blob.slice(0,12).arrayBuffer()))!=='image/gif')throw Error('получен не GIF');
     const gif=new Blob([blob],{type:'image/gif'});await store('readwrite',s=>s.put(gif,x.id));setURL(x.id,gif);added++;
-   }catch(e){errors.push(x.name+': '+e.message);if(e instanceof TypeError||e.name==='TimeoutError')break;}
+   }catch(e){errors.push(x.name+': '+e.message);if(e instanceof TypeError||e.name==='TimeoutError'||e.name==='AbortError')break;}
    await new Promise(resolve=>setTimeout(resolve,300));
   }
   status('Добавлено: '+added+'. '+(errors.length?'Не удалось: '+errors.join('; ')+'. Можно импортировать файлы пакетом.':'Готово.'));
  }catch(e){status(e.message+' Можно использовать пакетный импорт.');}
- finally{ioBusy=false;b.disabled=false;$('bulk').disabled=false;refreshStickers();}
+ finally{ioBusy=false;b.disabled=false;$('bulk').disabled=false;const live=ctx();if(added&&avatar(live)===initialAvatar&&initialAvatar&&config(live).enabled[initialAvatar]===undefined){config(live).enabled[initialAvatar]=true;live.saveSettingsDebounced();}refreshStickers();}
 }
 function mountComposer(){
  const input=document.querySelector('#send_textarea');if(!input)return;
