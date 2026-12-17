@@ -15,7 +15,7 @@ function current(c=ctx()){
 }
 const color=(s,fallback)=>/^#[0-9a-f]{6}$/i.test(s)?s:fallback;
 let root=null,chat=null,observer=null,seen=new WeakSet(),lastId=null,initialized=false,frame=0;
-let resizeObserver=null,observedBubbles=new Set(),layoutFrame=0;
+let resizeObserver=null,observedBubbles=new Set(),layoutFrame=0,composerObserver=null,observedComposer=null;
 function setVar(row,key,value){if(row.style.getPropertyValue(key)!==value)row.style.setProperty(key,value);}
 function scheduleLayout(){if(layoutFrame)return;layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;layoutSwipes();});}
 export function messageTime(value,legacyParser){
@@ -38,17 +38,27 @@ function renderTimestamps(){
   if(label.previousElementSibling!==bubble)bubble.after(label);
  }
 }
+function generationVisible(){
+ const stop=document.getElementById('mes_stop');
+ return !!stop&&!stop.hidden&&getComputedStyle(stop).display!=='none'&&getComputedStyle(stop).visibility!=='hidden';
+}
+function watchComposer(){
+ const next=document.getElementById('rightSendForm');if(next===observedComposer)return;
+ composerObserver?.disconnect();observedComposer=next;
+ if(next){composerObserver=new MutationObserver(scheduleLayout);composerObserver.observe(next,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden']});}
+}
 function layoutSwipes(){
  if(!chat)return;
- renderTimestamps();
- const active=chat.classList.contains('noc-ios');
+ watchComposer();renderTimestamps();
+ const active=chat.classList.contains('noc-ios'),generating=active&&generationVisible();
+ chat.classList.toggle('noc-generating',generating);
  const targets=new Set();
  for(const row of rows(chat)){
   const bubble=row.querySelector(':scope > .mes_block > .mes_text');
   const left=row.querySelector(':scope > .swipe_left'),right=row.querySelector(':scope > .swipeRightBlock');
   const enabled=active&&row.getAttribute('is_user')==='false'&&row.getAttribute('is_system')!=='true'&&!!bubble&&!!left&&!!right;
   const visible=el=>el&&!el.hidden&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none';
-  const dock=enabled&&!bubble.querySelector('textarea,[contenteditable="true"]')&&getComputedStyle(bubble).display!=='none'&& (visible(left)||(visible(right)&&(visible(right.querySelector('.swipe_right'))||visible(right.querySelector('.swipes-counter')))));
+  const dock=enabled&&!generating&&!bubble.querySelector('textarea,[contenteditable="true"]')&&getComputedStyle(bubble).display!=='none'&& (visible(left)||(visible(right)&&(visible(right.querySelector('.swipe_right'))||visible(right.querySelector('.swipes-counter')))));
   row.classList.toggle('noc-swipe-docked',dock);
   if(!dock)continue;
   targets.add(bubble);
@@ -142,6 +152,6 @@ export function mountTheme(parent){
 export function initTheme(){
  if(initialized)return;initialized=true;refreshTheme(true);
  const c=ctx();window.addEventListener('resize',scheduleLayout);document.fonts?.ready?.then(scheduleLayout);
- for(const event of ['MESSAGE_SWIPED','MESSAGE_UPDATED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','GENERATION_ENDED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],scheduleLayout);
+ for(const event of ['MESSAGE_SWIPED','MESSAGE_UPDATED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','GENERATION_STARTED','GENERATION_ENDED','GENERATION_STOPPED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],scheduleLayout);
  for(const event of ['CHAT_CHANGED','APP_READY','CHARACTER_SELECTED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],()=>refreshTheme(true));
 }
