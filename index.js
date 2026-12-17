@@ -1,5 +1,5 @@
 import {initTheme,refreshTheme} from './modules/theme.js';
-import {applyContinuation,clearContinuation} from './modules/continuation.js';
+import {applyContinuation,clearContinuation,beginContinuation,finalizeContinuation,verifyContinuation,followupDiagnostic} from './modules/continuation.js';
 import {applyStickers,clearStickers} from './modules/stickers.js';
 import {applyCalendar,clearCalendar} from './modules/calendar.js';
 import { DEFAULT_TIME, buildTimeContext } from './modules/time.js';
@@ -47,7 +47,7 @@ globalThis.nocturneSuiteGenerationInterceptor=async function(chat, _contextSize,
     catch(e) { clearTime(ctx); console.warn('[Nocturne] Time Awareness skipped:',e); }
     try { applyCalendar(ctx,type); } catch(e) {clearCalendar(ctx);console.warn('[Nocturne] Calendar skipped:',e);}
     try { await applyStickers(ctx,type); } catch(e) {clearStickers(ctx);console.warn('[Nocturne] Stickers skipped:',e);}
-    try { applyContinuation(ctx,type); } catch(e) {clearContinuation(ctx);console.warn('[Nocturne] Follow-up skipped:',e);}
+    try { applyContinuation(ctx,type,chat); } catch(e) {clearContinuation(ctx);console.warn('[Nocturne] Follow-up skipped:',e);}
 };
 function updatePreview(data,caption) {
     const el=document.getElementById(PANEL);
@@ -55,7 +55,9 @@ function updatePreview(data,caption) {
     el.querySelector('[data-noc="preview-title"]').textContent=caption;
     el.querySelector('[data-noc="preview"]').textContent=data?data.current+'\n\n'+data.markers.map(m=>`Depth ${m.depth}: ${m.text}`).join('\n'):'Нет активной инъекции.';
 }
+function updateFollowupStatus(){const el=document.querySelector('[data-noc="followup-status"]');if(el)el.textContent=followupDiagnostic();}
 function refreshPanel() {
+    updateFollowupStatus();
     const el=document.getElementById(PANEL); if(!el)return;
     const ctx=context(), s=settings(ctx), c=character(ctx);
     el.querySelector('[data-noc="enabled"]').checked=s.enabled;
@@ -70,11 +72,11 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.5.0-alpha.2</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.5.0-alpha.3</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Time Awareness</h4><label class="checkbox_label"><input type="checkbox" data-noc="enabled"> Включить временной контекст</label>
     <div data-noc="character"></div><label class="checkbox_label"><input type="checkbox" data-noc="bind"> Использовать для текущей карточки (во всех её личных чатах)</label>
     <label class="checkbox_label"><input type="checkbox" data-noc="history"> Разметка смены дней и пауз от 3 часов</label>
-    <small data-noc="status"></small><div><button type="button" class="menu_button" data-noc="check">Проверить контекст без API</button></div>
+    <small data-noc="status"></small><small data-noc="followup-status" role="status"></small><div><button type="button" class="menu_button" data-noc="check">Проверить контекст без API</button></div>
     <details><summary data-noc="preview-title">Диагностика</summary><pre data-noc="preview" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto">Нет активной инъекции.</pre></details>
     <small>Отключи Local clock / Idle context в пресете. Данные берутся с устройства и из меток чата. Никаких дополнительных запросов к модели.</small></div></div>`;
     parent.append(el);
@@ -95,7 +97,9 @@ function mount() {
 function init(){
     const ctx=context();settings(ctx);mount();initTheme();
     const on=(name,fn)=>{if(ctx.eventTypes[name])ctx.eventSource.on(ctx.eventTypes[name],fn);};
-    on('GENERATION_STARTED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
+    on('GENERATION_STARTED',(type,options,dryRun)=>{clearTime();clearCalendar();clearStickers();if(!dryRun)beginContinuation(context(),type,options,false,document.querySelector('#send_textarea')?.value??'');});
+    on('GENERATE_AFTER_DATA',(data,dryRun)=>{finalizeContinuation(context(),data,dryRun);updateFollowupStatus();});
+    on('CHAT_COMPLETION_SETTINGS_READY',data=>{verifyContinuation(context(),data);updateFollowupStatus();});
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
     on('GENERATION_STOPPED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
     on('CHAT_CHANGED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());refreshPanel();updatePreview(null,'Диагностика');});
@@ -103,6 +107,6 @@ function init(){
     on('APP_READY',()=>{mount();refreshPanel();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.5.0-alpha.2 loaded');
+    console.info('[Nocturne] Suite 0.5.0-alpha.3 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
