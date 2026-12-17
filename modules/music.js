@@ -1,3 +1,4 @@
+import {suiteActive} from './scope.js';
 import {resolveMusicContext,recentMusicLinks,manualMusicRecord} from './musicbrainz.js';
 import {parseSpotifyLink,parseMusicMarker,selectMatch,searchURL,metadata,imageURL,MUSIC_PROMPT} from './music-core.js';
 import {connect,disconnect,forgetClient,finishCallback,redirectURI,getClient,connected,spotifyGet,rememberSession,setRememberSession} from './music-auth.js';
@@ -5,7 +6,7 @@ const KEY='nocturne_suite_music',ctx=()=>globalThis.SillyTavern.getContext();
 function config(c=ctx()){const root=c.extensionSettings.nocturne_suite??={};return root.music??={enabled:false};}
 function active(c=ctx()){
  const id=!c.groupId&&c.characterId!=null?c.characters?.[c.characterId]?.avatar:null;
- return !!id&&config(c).enabled===true&&c.extensionSettings.nocturne_suite.time?.characters?.includes(id);
+ return suiteActive(c)&&!!id&&config(c).enabled===true&&c.extensionSettings.nocturne_suite.time?.characters?.includes(id);
 }
 let promptEpoch=0,lastContext='MusicBrainz: ещё не проверялся.';
 export function clearMusic(c=ctx()){promptEpoch++;if(c.extensionPrompts)delete c.extensionPrompts[KEY];}
@@ -194,7 +195,7 @@ export function mountMusic(parent){
  status();return root;
 }
 export function initMusic(){
- if(initialized)return;initialized=true;observe();queue();
+ if(initialized)return;initialized=true;observe();queue();window.addEventListener('nocturne:scope-changed',()=>{clearMusic();resetCache();rebuild();status();});
  const c=ctx(),on=(name,fn)=>{if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],fn);};
  on('GENERATION_STARTED',(_type,_opts,dryRun)=>{if(!dryRun)generating=true;});
  for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])on(name,()=>{generating=false;clearMusic();queue();});
