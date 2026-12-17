@@ -26,7 +26,7 @@ function layoutSwipes(){
   const left=row.querySelector(':scope > .swipe_left'),right=row.querySelector(':scope > .swipeRightBlock');
   const enabled=active&&row.getAttribute('is_user')==='false'&&row.getAttribute('is_system')!=='true'&&!!bubble&&!!left&&!!right;
   const visible=el=>el&&!el.hidden&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none';
-  const dock=enabled&&!bubble.querySelector('textarea,[contenteditable="true"]')&&getComputedStyle(bubble).display!=='none'&& (visible(left)||visible(right.querySelector('.swipe_right'))||visible(right.querySelector('.swipes-counter')));
+  const dock=enabled&&!bubble.querySelector('textarea,[contenteditable="true"]')&&getComputedStyle(bubble).display!=='none'&& (visible(left)||(visible(right)&&(visible(right.querySelector('.swipe_right'))||visible(right.querySelector('.swipes-counter')))));
   row.classList.toggle('noc-swipe-docked',dock);
   if(!dock)continue;
   targets.add(bubble);
@@ -79,7 +79,8 @@ export function refreshTheme(reset=false){
   document.body.classList.toggle('noc-ios-active',active);
   for(const [key,value] of [['user',s?.userColor],['character',s?.characterColor],['background',s?.background]]){
    const fallback=DEFAULT_THEME[key==='background'?'background':key+'Color'];
-   chat.style.setProperty('--noc-'+key,color(value,fallback));
+   const resolved=color(value,fallback);chat.style.setProperty('--noc-'+key,resolved);
+   if(key==='user'||key==='background')document.body.style.setProperty('--noc-composer-'+key,resolved);
   }
  }
  scheduleLayout();
