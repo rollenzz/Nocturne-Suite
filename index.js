@@ -1,3 +1,4 @@
+import {applyContinuation,clearContinuation} from './modules/continuation.js';
 import {applyStickers,clearStickers} from './modules/stickers.js';
 import {applyCalendar,clearCalendar} from './modules/calendar.js';
 import { DEFAULT_TIME, buildTimeContext } from './modules/time.js';
@@ -45,6 +46,7 @@ globalThis.nocturneSuiteGenerationInterceptor=async function(chat, _contextSize,
     catch(e) { clearTime(ctx); console.warn('[Nocturne] Time Awareness skipped:',e); }
     try { applyCalendar(ctx,type); } catch(e) {clearCalendar(ctx);console.warn('[Nocturne] Calendar skipped:',e);}
     try { await applyStickers(ctx,type); } catch(e) {clearStickers(ctx);console.warn('[Nocturne] Stickers skipped:',e);}
+    try { applyContinuation(ctx,type); } catch(e) {clearContinuation(ctx);console.warn('[Nocturne] Follow-up skipped:',e);}
 };
 function updatePreview(data,caption) {
     const el=document.getElementById(PANEL);
@@ -67,7 +69,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.4.0-alpha.4</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.4.0-alpha.5</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Time Awareness</h4><label class="checkbox_label"><input type="checkbox" data-noc="enabled"> Включить временной контекст</label>
     <div data-noc="character"></div><label class="checkbox_label"><input type="checkbox" data-noc="bind"> Использовать для текущей карточки (во всех её личных чатах)</label>
     <label class="checkbox_label"><input type="checkbox" data-noc="history"> Разметка смены дней и пауз от 3 часов</label>
@@ -92,14 +94,14 @@ function mount() {
 function init(){
     const ctx=context();settings(ctx);mount();
     const on=(name,fn)=>{if(ctx.eventTypes[name])ctx.eventSource.on(ctx.eventTypes[name],fn);};
-    on('GENERATION_STARTED',()=>{clearTime();clearCalendar();clearStickers();});
-    on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();});
-    on('GENERATION_STOPPED',()=>{clearTime();clearCalendar();clearStickers();});
-    on('CHAT_CHANGED',()=>{clearTime();clearCalendar();clearStickers();refreshPanel();updatePreview(null,'Диагностика');});
-    on('MAIN_API_CHANGED',()=>{clearTime();clearCalendar();clearStickers();refreshPanel();});
+    on('GENERATION_STARTED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
+    on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
+    on('GENERATION_STOPPED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
+    on('CHAT_CHANGED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());refreshPanel();updatePreview(null,'Диагностика');});
+    on('MAIN_API_CHANGED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());refreshPanel();});
     on('APP_READY',()=>{mount();refreshPanel();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.4.0-alpha.4 loaded');
+    console.info('[Nocturne] Suite 0.4.0-alpha.5 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
