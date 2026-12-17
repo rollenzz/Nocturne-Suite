@@ -1,3 +1,4 @@
+import {mountTheme,refreshTheme} from './theme.js';
 import {mountStickers} from './stickers.js';
 import {mountCalendar,refreshCalendar} from './calendar.js';
 import {DEFAULT_PROMPT,QUALITY_RULES,OUTPUT_RULES,collectMessages,validateResult,normalize,packRecords,filterRecords,snapshotEntry,canUpdate,makeCursor,nextBatch,fingerprint} from './memory-core.js';
@@ -271,16 +272,17 @@ export function initMemory(){
   dlg.innerHTML='<header><b><i class="fa-solid fa-moon"></i> Nocturne Suite</b><button type="button" class="menu_button" data-close aria-label="Закрыть">✕</button></header><div class="noc-dashboard-body"></div>';
   const body=dlg.querySelector('.noc-dashboard-body');body.append(panel);document.body.append(dlg);
   dlg.querySelector('[data-close]').onclick=()=>dlg.close();
-  const open=()=>{if(!dlg.open)dlg.showModal();refresh();loadArchive();refreshCalendar();};
+  const open=()=>{if(!dlg.open)dlg.showModal();refresh();loadArchive();refreshCalendar();refreshTheme();};
   const timePanel=document.getElementById('nocturne-suite-settings');
   const launch=document.createElement('button');launch.type='button';launch.className='menu_button';launch.textContent='Открыть Nocturne Suite';launch.onclick=open;timePanel.before(launch);
   const nav=document.createElement('nav');nav.className='noc-dashboard-nav';
   const memTab=button('Память',()=>selectTab('memory')),timeTab=button('Время',()=>selectTab('time'));
   const calTab=button('Календарь',()=>selectTab('calendar'));
-  nav.append(memTab,timeTab,calTab);body.before(nav);
+  const themeTab=button('Оформление',()=>selectTab('theme'));
+  nav.append(memTab,timeTab,calTab,themeTab);body.before(nav);
   body.append(timePanel);
-  const calPanel=mountCalendar(body);mountStickers();
-  function selectTab(tab){for(const [key,view,btn] of [['memory',panel,memTab],['time',timePanel,timeTab],['calendar',calPanel,calTab]]){view.hidden=tab!==key;btn.setAttribute('aria-pressed',String(tab===key));}if(tab==='calendar')refreshCalendar();}
+  const calPanel=mountCalendar(body),themePanel=mountTheme(body);mountStickers();
+  function selectTab(tab){for(const [key,view,btn] of [['memory',panel,memTab],['time',timePanel,timeTab],['calendar',calPanel,calTab],['theme',themePanel,themeTab]]){view.hidden=tab!==key;btn.setAttribute('aria-pressed',String(tab===key));}if(tab==='calendar')refreshCalendar();if(tab==='theme')refreshTheme();}
   selectTab('memory');
   const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<div class="fa-solid fa-moon extensionsMenuExtensionButton" aria-hidden="true"></div><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
