@@ -1,3 +1,4 @@
+import {suiteActive} from './scope.js';
 import {mountMusic} from './music.js';
 import {parseTimestamp,localParts} from './time.js';
 // Presentation only: never alters a saved message or an API request.
@@ -103,7 +104,7 @@ function observe(){
 // Reconcile presentation with saved settings; never save or overwrite settings here.
 function syncThemeClasses(sc=current()){
  if(chat){
-  const s=sc?.settings,active=!!s?.enabled;
+  const s=sc?.settings,active=!!s?.enabled&&suiteActive(ctx());
   chat.classList.toggle('noc-ios',active);
   chat.classList.toggle('noc-ios-avatars',active&&s.avatars);
   chat.classList.toggle('noc-ios-motion',active&&s.animations);
@@ -122,6 +123,7 @@ function updateThemeStatus(sc=current()){
  const node=root?.querySelector('[data-theme-status]');if(!node)return;
  let message;
  if(!sc)message='Нет открытой личной карточки.';
+ else if(!suiteActive(ctx()))message='Nocturne выключен для этого чата.';
  else if(!sc.settings.enabled)message='Режим мессенджера выключен для этой карточки.';
  else if(!chat?.classList.contains('noc-ios'))message='Ожидается контейнер переписки.';
  else if(getComputedStyle(chat).getPropertyValue('--noc-theme-loaded').trim()!=='1')message='Тема включена, но CSS ещё не загрузился. Обнови страницу.';
@@ -186,7 +188,7 @@ export function mountTheme(parent){
 }
 export function initTheme(){
  if(initialized)return;initialized=true;refreshTheme(true);
- const c=ctx();window.addEventListener('nocturne:spotify-return',()=>{refreshTheme(true);reloadThemeSheet();});window.addEventListener('resize',scheduleLayout);window.addEventListener('pageshow',scheduleLayout);window.addEventListener('focus',scheduleLayout);document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleLayout();});document.fonts?.ready?.then(scheduleLayout);
+ const c=ctx();window.addEventListener('nocturne:spotify-return',()=>{refreshTheme(true);reloadThemeSheet();});window.addEventListener('nocturne:scope-changed',()=>refreshTheme(true));window.addEventListener('resize',scheduleLayout);window.addEventListener('pageshow',scheduleLayout);window.addEventListener('focus',scheduleLayout);document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleLayout();});document.fonts?.ready?.then(scheduleLayout);
  // Startup and OAuth return can finish before the selected card/chat is restored.
  for(const delay of [100,500,1500,3500,7000])setTimeout(scheduleLayout,delay);
  for(const event of ['MESSAGE_SWIPED','MESSAGE_UPDATED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','GENERATION_STARTED','GENERATION_ENDED','GENERATION_STOPPED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],scheduleLayout);
