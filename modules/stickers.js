@@ -1,6 +1,7 @@
-import {CATALOG,tag,splitMarkers,buildStickerPrompt,imageKind} from './sticker-core.js';
+import {CATALOG,tag,splitMarkers,buildStickerPrompt,imageKind,matchFile} from './sticker-core.js';
+import {readStickerZip} from './sticker-zip.js';
 const KEY='nocturne_suite_stickers';
-const PACK=new URL('../grumpy-crow.json',import.meta.url);
+const PACK=new URL('../Grumpy_Crow_.zip',import.meta.url);
 const ctx=()=>globalThis.SillyTavern.getContext();
 const avatar=c=>!c.groupId&&c.characterId!=null?c.characters?.[c.characterId]?.avatar:null;
 const active=c=>{
@@ -19,12 +20,9 @@ function loadPack(retry=false){
   const next=new Map();
   try{
    const r=await fetch(PACK,{cache:'no-cache',credentials:'same-origin'});
-   if(!r.ok)throw Error('Файл grumpy-crow.json пока не установлен (HTTP '+r.status+').');
-   const p=await r.json();if(p.version!==1||!p.images||Object.keys(p.images).length!==CATALOG.length)throw Error('Неверный формат набора.');
-   for(const {id} of CATALOG){
-    const value=p.images[id];
-    if(typeof value!=='string'||value.length>6000000)throw Error('Отсутствует или повреждён '+id);
-    const raw=atob(value),bytes=Uint8Array.from(raw,x=>x.charCodeAt(0));
+   if(!r.ok)throw Error('Архив стикеров недоступен: HTTP '+r.status+' ('+PACK.pathname+').');
+   const files=await readStickerZip(await r.arrayBuffer(),matchFile,CATALOG.map(x=>x.id));
+   for(const [id,bytes] of files){
     if(imageKind(bytes)!=='image/gif')throw Error('Неверный GIF: '+id);
     next.set(id,URL.createObjectURL(new Blob([bytes],{type:'image/gif'})));
    }
