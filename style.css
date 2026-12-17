@@ -1,3 +1,4 @@
+@import url("./fonts/nunito.css");
 /* Scoped dashboard styles: inherit ST theme colors and font. */
 #nocturne-dashboard{box-sizing:border-box;width:min(760px,calc(100vw - 16px));max-width:none;height:min(850px,calc(100dvh - 24px));max-height:none;padding:0;border:1px solid var(--SmartThemeBorderColor,#555);border-radius:14px;background:var(--SmartThemeBlurTintColor,#202024);color:var(--SmartThemeBodyColor,#eee);font:inherit;overflow:hidden}
 #nocturne-dashboard[open]{display:flex;flex-direction:column}
@@ -284,3 +285,104 @@ body.noc-ios-active #send_but{color:#dfb7ba!important}
  #nocturne-dashboard .noc-dashboard-body{padding:8px 12px 20px!important}
  #nocturne-dashboard .noc-card-actions button.menu_button{white-space:normal!important}
 }
+
+/* Messenger refinement: incoming left, outgoing right, metadata on demand. */
+#chat.noc-ios .mes[is_user="true"]:not([is_system="true"]):not(.smallSysMes){flex-direction:row-reverse!important}
+#chat.noc-ios .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes){flex-direction:row!important}
+#chat.noc-ios .mes[is_user="true"]:not([is_system="true"]):not(.smallSysMes)>.mes_block{align-items:flex-end!important}
+#chat.noc-ios .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes)>.mes_block{align-items:flex-start!important}
+#chat.noc-ios .mes[is_user="true"]:not([is_system="true"]):not(.smallSysMes) .mes_block>.mes_text:not(.inline_media):not(:has(.edit_textarea)){border-radius:19px 19px 5px 19px!important}
+#chat.noc-ios .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes) .mes_block>.mes_text:not(.inline_media):not(:has(.edit_textarea)){border-radius:19px 19px 19px 5px!important}
+#chat.noc-ios .mes[is_user]:not([is_system="true"]):not(.smallSysMes){
+ padding-top:5px!important;padding-bottom:5px!important;flex-shrink:0;
+}
+#chat.noc-ios .mes[is_user]:not([is_system="true"]):not(.smallSysMes) .mes_block>.ch_name{
+ display:none!important;
+}
+#chat.noc-ios .mes[is_user].noc-tools-open:not([is_system="true"]):not(.smallSysMes) .mes_block>.ch_name,
+#chat.noc-ios .mes[is_user]:not([is_system="true"]):not(.smallSysMes):has(.edit_textarea) .mes_block>.ch_name{
+ display:flex!important;width:auto!important;max-width:100%;margin:0 0 4px!important;
+ justify-content:flex-start!important;
+}
+#chat.noc-ios .mes[is_user]:not([is_system="true"]):not(.smallSysMes) .ch_name :is(.name_text,.timestamp){display:none!important}
+#chat.noc-ios .mes[is_user]:not([is_system="true"]):not(.smallSysMes) .ch_name>div:first-child{flex:0 0 auto!important;min-width:0!important}
+#chat.noc-ios .mes[is_user]:not([is_system="true"]):not(.smallSysMes) .ch_name .mes_buttons{opacity:1!important;display:flex;align-items:center;gap:7px}
+#chat.noc-ios .mes[is_user]:not(.noc-tools-open):not([is_system="true"]):not(.smallSysMes) .mes_reasoning_details:not([open]){display:none!important}
+#chat.noc-ios.noc-ios-avatars .mes[is_user]:not([is_system="true"]):not(.smallSysMes)>.mesAvatarWrapper{margin-top:0!important}
+#chat.noc-ios .mes[is_user="false"].noc-swipe-docked>.mes_block>.mes_text:not(:has(.edit_textarea)){
+ padding-bottom:39px!important;min-width:min(112px,100%)!important;
+}
+#chat.noc-ios .mes.noc-swipe-docked>.swipe_left{
+ position:absolute!important;left:var(--noc-swipe-left,10px)!important;
+ top:var(--noc-swipe-top,auto)!important;bottom:auto!important;right:auto!important;
+ width:28px!important;height:28px!important;font-size:15px!important;z-index:3;
+}
+#chat.noc-ios .mes.noc-swipe-docked>.swipeRightBlock{
+ position:absolute!important;right:var(--noc-swipe-right,10px)!important;
+ top:var(--noc-swipe-top,auto)!important;bottom:auto!important;left:auto!important;
+ flex-direction:row-reverse!important;align-items:center!important;gap:1px!important;
+ height:28px!important;z-index:3;
+}
+#chat.noc-ios .mes.noc-swipe-docked .swipe_right{width:28px!important;height:28px!important;font-size:15px!important}
+#chat.noc-ios .mes.noc-swipe-docked .swipes-counter{margin:0!important;min-width:25px!important;height:auto!important;padding:0 3px!important;font-size:10px!important}
+#chat.noc-ios .mes.noc-arriving[is_user="true"] .mes_text{animation-name:noc-in-right}
+#chat.noc-ios .mes.noc-arriving[is_user="false"] .mes_text{animation-name:noc-in-left}
+#chat.noc-ios .mes[is_user] :is(.mes_text,.mes_reasoning,.edit_textarea,.swipes-counter),
+body.noc-ios-active #send_textarea,
+#nocturne-dashboard,#noc-sticker-picker,
+#nocturne-dashboard :is(button,input,textarea,select):not([type="checkbox"]):not([type="color"]),
+#noc-sticker-picker button:not(.fa-solid){
+ font-family:"Nocturne Nunito",ui-rounded,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;
+}
+#chat.noc-ios .mes_text:not(:has(.edit_textarea)){font-weight:500!important;line-height:1.43!important;text-shadow:none!important}
+
+/* Aligned, multiline-safe composer. Preserve native send/stop visibility and actions. */
+body.noc-ios-active #form_sheld{margin:0!important;background:#141416;padding:5px 8px 7px!important;box-sizing:border-box}
+body.noc-ios-active #send_form{
+ width:100%!important;margin:0!important;padding:0!important;background:transparent!important;
+ border:0!important;border-radius:0!important;outline:0!important;backdrop-filter:none!important;
+}
+body.noc-ios-active #nonQRFormItems{
+ display:flex!important;align-items:flex-end!important;flex-wrap:nowrap!important;
+ column-gap:5px!important;padding:0!important;min-width:0;box-sizing:border-box;
+}
+body.noc-ios-active :is(#leftSendForm,#rightSendForm){
+ flex:0 0 auto!important;align-items:center!important;align-self:flex-end!important;flex-wrap:nowrap!important;
+ gap:2px!important;padding:0!important;margin:0!important;min-height:40px!important;
+}
+body.noc-ios-active #leftSendForm{order:1!important}
+body.noc-ios-active #noc-sticker-launcher{
+ order:2!important;align-self:flex-end!important;flex:0 0 29px!important;
+ width:29px!important;min-width:29px!important;height:40px!important;min-height:40px!important;
+ padding:0!important;margin:0!important;border:0!important;border-radius:50%!important;
+ font-size:19px!important;color:#aaaab1!important;
+}
+body.noc-ios-active #send_textarea{
+ order:3!important;flex:1 1 0%!important;width:0!important;min-width:0!important;
+ box-sizing:border-box!important;min-height:40px!important;height:auto!important;max-height:35dvh!important;
+ padding:9px 12px!important;margin:0!important;line-height:21px!important;
+ background:#222225!important;border:1px solid #36363a!important;border-radius:20px!important;
+ clip-path:none!important;resize:none!important;field-sizing:content;
+ text-shadow:none!important;text-align:left!important;font-size:16px!important;
+}
+body.noc-ios-active #send_textarea:focus-visible{border-color:#66666c!important;outline:none!important}
+body.noc-ios-active #send_textarea::placeholder{text-align:left!important;white-space:nowrap;opacity:.85!important}
+body.noc-ios-active #rightSendForm{order:4!important}
+body.noc-ios-active #leftSendForm>:is(#options_button,#extensionsMenuButton),
+body.noc-ios-active #rightSendForm>:is(#send_but,#mes_continue,#mes_impersonate,#mes_stop){
+ width:30px!important;height:40px!important;min-width:30px!important;min-height:40px!important;
+ margin:0!important;padding:0!important;font-size:19px!important;
+}
+body.noc-ios-active #send_but{
+ width:34px!important;min-width:34px!important;height:34px!important;min-height:34px!important;
+ border-radius:50%!important;background:#551616!important;color:#fff!important;opacity:1!important;
+ align-self:center!important;font-size:17px!important;
+}
+body.noc-ios-active #send_but::before{content:"\f062"!important}
+body.noc-ios-active #form_sheld.isExecutingCommandsFromChatInput #send_but{width:0!important;min-width:0!important;height:0!important;min-height:0!important;opacity:0!important}
+@media(max-width:600px){
+ body.noc-ios-active #form_sheld{padding:4px 5px 6px!important}
+ body.noc-ios-active #nonQRFormItems{column-gap:3px!important}
+ body.noc-ios-active #send_textarea{padding:9px 10px!important}
+}
+@media(prefers-reduced-motion:reduce){#chat.noc-ios .mes.noc-arriving .mes_text{animation:none!important}}
