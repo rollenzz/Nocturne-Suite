@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {beginContinuation,applyContinuation,finalizeContinuation,verifyContinuation,clearContinuation,continuationPrompt,REQUEST,SWIPE_REQUEST,followupDiagnostic} from '../modules/continuation.js';
+import {beginContinuation,applyContinuation,finalizeContinuation,verifyContinuation,clearContinuation,continuationPrompt,REQUEST,SWIPE_REQUEST,swipeRequest,followupDiagnostic} from '../modules/continuation.js';
 import {buildStickerPrompt} from '../modules/sticker-core.js';
 const user={is_user:true,mes:'hello'},bot={is_user:false,mes:'hello'};
 const context=()=>({chat:[user,bot],chatId:'one',mainApi:'openai',characterId:0,characters:[{avatar:'s.png'}],extensionSettings:{nocturne_suite:{time:{characters:['s.png']}}},extensionPrompts:{other:1}});
@@ -80,4 +80,18 @@ test('ordinary swipes, initial greeting and changed context are excluded',()=>{
  assert.equal(beginContinuation(ctx,'swipe'),true);
  assert.equal(applyContinuation(ctx,'swipe',ctx.chat.map((m,index)=>({...m,index}))),false);
  assert.equal(finalizeContinuation(ctx,{prompt:[]}),false);
+});
+
+test('follow-up requests close the prior topic, and swipes vary conversational direction',()=>{
+ assert.match(REQUEST,/тему закрытой/);
+ assert.match(SWIPE_REQUEST,/тема закрыта/);
+ assert.equal(swipeRequest(undefined),SWIPE_REQUEST);
+ assert.equal(new Set([0,1,2].map(swipeRequest)).size,3);
+ const ctx=context();ctx.chat.push({is_user:false,mes:'follow-up',swipe_id:2});
+ assert.equal(beginContinuation(ctx,'swipe'),true);
+ assert.equal(applyContinuation(ctx,'swipe',ctx.chat.slice(0,-1)),true);
+ const data={prompt:[]};
+ assert.equal(finalizeContinuation(ctx,data),true);
+ assert.equal(data.prompt.at(-1).content,swipeRequest(2));
+ assert.equal(verifyContinuation(ctx,{messages:data.prompt}),true);
 });
