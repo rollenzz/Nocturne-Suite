@@ -1,3 +1,4 @@
+import {resolveMusicContext} from './musicbrainz.js';
 import {parseSpotifyLink,parseMusicMarker,selectMatch,searchURL,metadata,imageURL,MUSIC_PROMPT} from './music-core.js';
 import {connect,disconnect,forgetClient,finishCallback,redirectURI,getClient,connected,spotifyGet} from './music-auth.js';
 const KEY='nocturne_suite_music',ctx=()=>globalThis.SillyTavern.getContext();
@@ -6,10 +7,20 @@ function active(c=ctx()){
  const id=!c.groupId&&c.characterId!=null?c.characters?.[c.characterId]?.avatar:null;
  return !!id&&config(c).enabled===true&&c.extensionSettings.nocturne_suite.time?.characters?.includes(id);
 }
-export function clearMusic(c=ctx()){if(c.extensionPrompts)delete c.extensionPrompts[KEY];}
-export function applyMusic(c,type){
+let promptEpoch=0,lastContext='MusicBrainz: ещё не проверялся.';
+export function clearMusic(c=ctx()){promptEpoch++;if(c.extensionPrompts)delete c.extensionPrompts[KEY];}
+const scope=c=>String(c.characters?.[c.characterId]?.avatar)+'|'+String(c.chatId??c.getCurrentChatId?.()??'');
+export async function applyMusic(c,type,history){
  clearMusic(c);
- if(active(c)&&c.mainApi==='openai'&&['normal','regenerate','swipe','continue'].includes(type||'normal'))c.setExtensionPrompt(KEY,MUSIC_PROMPT,1,0,false,0);
+ if(!active(c)||c.mainApi!=='openai'||!['normal','regenerate','swipe','continue'].includes(type||'normal'))return;
+ const version=promptEpoch,id=scope(c);
+ c.setExtensionPrompt(KEY,MUSIC_PROMPT,1,0,false,0);
+ const result=await resolveMusicContext(Array.isArray(history)?history:[]);
+ const live=ctx();
+ if(version!==promptEpoch||!active(live)||live.mainApi!=='openai'||scope(live)!==id)return;
+ if(result.text)live.setExtensionPrompt(KEY,MUSIC_PROMPT+result.text,1,0,false,0);
+ lastContext=result.count?'MusicBrainz: '+result.records.length+' из '+result.count+' ссылок передано в контекст. '+result.records.map(r=>r.title+(r.artist?' — '+r.artist:'')).join('; ')+(result.errors.length?' '+result.errors.join('; '):''):'MusicBrainz: недавних ссылок на треки или альбомы нет.';
+ status();
 }
 const cache=new Map(),pending=new Map();
 let lastLookup='Запросов к каталогу пока не было.';
@@ -159,12 +170,13 @@ function status(){
  root.querySelector('[data-music="status"]').textContent=notice||(connected()?'Spotify подключён в этой вкладке.':'Spotify не подключён.');
  root.querySelector('[data-music="redirect"]').textContent=redirectURI();
  root.querySelector('[data-music="lookup"]').textContent=lastLookup;
+ root.querySelector('[data-music="context"]').textContent=lastContext;
  root.querySelector('[data-music="session"]').textContent=connected()?'Сессия Web API доступна в этой вкладке.':'Сессии Web API в этой вкладке нет. Прямые ссылки могут загрузиться через oEmbed.';
 }
 export function mountMusic(parent){
  if(root)return root;
  root=el('details','noc-music-settings');
- root.innerHTML='<summary>Music Sharing · Spotify</summary><label class="checkbox_label"><span>Музыкальные карточки</span><input type="checkbox" data-music="enabled"></label><small>Работает в привязанных чатах. При включении ссылки и запросы на конкретные песни отправляются в Spotify для получения карточек. Данные из Spotify не добавляются в память или промпт.</small><label>Client ID<input type="text" class="text_pole" data-music="client" autocomplete="off" spellcheck="false" maxlength="32" placeholder="Client ID приложения"></label><small>Redirect URI для Developer Dashboard:</small><code data-music="redirect"></code><button type="button" class="menu_button" data-music="copy">Скопировать Redirect URI</button><button type="button" class="menu_button" data-music="connect">Подключить Spotify</button><button type="button" class="menu_button" data-music="disconnect">Отключить и очистить сессию</button><small data-music="status" role="status"></small><small data-music="session"></small><button type="button" class="menu_button" data-music="reload">Перезагрузить музыкальные карточки</button><small data-music="lookup" role="status"></small><a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify Developer Dashboard</a>';
+ root.innerHTML='<summary>Music Sharing · Spotify</summary><label class="checkbox_label"><span>Музыкальные карточки</span><input type="checkbox" data-music="enabled"></label><small>Работает в привязанных чатах. При включении ссылки и запросы на конкретные песни отправляются в Spotify для получения карточек. Данные из Spotify не добавляются в память или промпт. Для обсуждения музыки ссылки на треки и альбомы из недавних сообщений отдельно проверяются в открытой базе MusicBrainz; найденные названия и исполнители передаются модели. Дополнительные запросы к LLM не выполняются.</small><label>Client ID<input type="text" class="text_pole" data-music="client" autocomplete="off" spellcheck="false" maxlength="32" placeholder="Client ID приложения"></label><small>Redirect URI для Developer Dashboard:</small><code data-music="redirect"></code><button type="button" class="menu_button" data-music="copy">Скопировать Redirect URI</button><button type="button" class="menu_button" data-music="connect">Подключить Spotify</button><button type="button" class="menu_button" data-music="disconnect">Отключить и очистить сессию</button><small data-music="status" role="status"></small><small data-music="session"></small><button type="button" class="menu_button" data-music="reload">Перезагрузить музыкальные карточки</button><small data-music="lookup" role="status"></small><small data-music="context" role="status"></small><a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify Developer Dashboard</a>';
  parent.append(root);
  const $=k=>root.querySelector('[data-music="'+k+'"]');
  $('client').value=getClient();
@@ -180,7 +192,7 @@ export function initMusic(){
  const c=ctx(),on=(name,fn)=>{if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],fn);};
  on('GENERATION_STARTED',(_type,_opts,dryRun)=>{if(!dryRun)generating=true;});
  for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])on(name,()=>{generating=false;clearMusic();queue();});
- on('CHAT_CHANGED',()=>{generating=false;clearMusic();resetCache();viewport?.disconnect();observe();rebuild();status();});
+ on('CHAT_CHANGED',()=>{generating=false;lastContext='MusicBrainz: ещё не проверялся в этом чате.';clearMusic();resetCache();viewport?.disconnect();observe();rebuild();status();});
  on('APP_READY',()=>{observe();queue();status();});
  window.addEventListener('pageshow',()=>{observe();queue();status();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){observe();queue();status();}});
