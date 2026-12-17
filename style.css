@@ -1,0 +1,23 @@
+/* Scoped dashboard styles: inherit ST theme colors and font. */
+#nocturne-dashboard{box-sizing:border-box;width:min(760px,calc(100vw - 16px));max-width:none;height:min(850px,calc(100dvh - 24px));max-height:none;padding:0;border:1px solid var(--SmartThemeBorderColor,#555);border-radius:14px;background:var(--SmartThemeBlurTintColor,#202024);color:var(--SmartThemeBodyColor,#eee);font:inherit;overflow:hidden}
+#nocturne-dashboard[open]{display:flex;flex-direction:column}
+#nocturne-dashboard::backdrop{background:rgba(0,0,0,.72)}
+#nocturne-dashboard header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--SmartThemeBorderColor,#555);flex-shrink:0}
+#nocturne-dashboard header b{font-size:1.15em}
+#nocturne-dashboard header button{width:38px;min-height:38px}
+#nocturne-dashboard .noc-dashboard-nav{display:flex;gap:8px;padding:8px 12px;flex-shrink:0}
+#nocturne-dashboard .noc-dashboard-nav button{flex:1;min-height:42px}
+#nocturne-dashboard .noc-dashboard-nav button[aria-pressed=true]{outline:1px solid currentColor}
+#nocturne-dashboard .noc-dashboard-body{padding:12px 16px 24px;overflow:auto;overscroll-behavior:contain;flex:1;min-height:0}
+#nocturne-dashboard [hidden]{display:none!important}
+#nocturne-dashboard #nocturne-suite-settings .inline-drawer-header{display:none}
+#nocturne-dashboard #nocturne-suite-settings .inline-drawer-content{display:block!important}
+#nocturne-dashboard h3{margin:10px 0 5px}
+#nocturne-dashboard small{display:block;opacity:.8;overflow-wrap:anywhere}
+#nocturne-dashboard .text_pole{box-sizing:border-box;width:100%;max-width:100%;margin:5px 0;font:inherit}
+#nocturne-dashboard .menu_button{min-height:38px;white-space:normal;margin:4px 5px 4px 0;padding:6px 10px;max-width:100%;cursor:pointer}
+#nocturne-dashboard .menu_button:disabled{opacity:.5;cursor:default}
+#nocturne-dashboard .noc-memory-card{border:1px solid var(--SmartThemeBorderColor,#555);border-radius:10px;background:var(--SmartThemeChatTintColor,rgba(127,127,127,.09));padding:12px;margin:8px 0;overflow-wrap:anywhere}
+#nocturne-dashboard .noc-memory-card>div{white-space:pre-wrap;margin:6px 0}
+#nocturne-dashboard details{margin:12px 0}
+@media(max-width:600px){#nocturne-dashboard{width:calc(100vw - 8px);height:calc(100dvh - 12px);border-radius:10px}#nocturne-dashboard .noc-dashboard-body{padding:10px 12px 20px}}
