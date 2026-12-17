@@ -1,7 +1,9 @@
 import {DEFAULT_PROMPT,OUTPUT_RULES,collectMessages,validateResult,newOnly} from './memory-core.js';
 const KEY='nocturne_suite';
 const context=()=>globalThis.SillyTavern.getContext();
-let busy=false, generating=false, pending=null, panel=null;
+let busy=false, pending=null, panel=null;
+const core=await import('/script.js');
+const generating=()=>typeof core.isGenerating==='function'?core.isGenerating():Boolean(core.is_send_press||document.body?.dataset?.generating);
 const char=ctx=>!ctx.groupId&&ctx.characterId!=null?ctx.characters?.[ctx.characterId]:null;
 function config(ctx) {
   const root=ctx.extensionSettings;
@@ -11,7 +13,7 @@ function config(ctx) {
   s.prompt??=DEFAULT_PROMPT; s.books??={};
   return s;
 }
-function scope(ctx){const c=char(ctx);if(!c?.avatar||ctx.chatId==null||ctx.mainApi!=='openai')return null;return {avatar:c.avatar,chatId:String(ctx.chatId),name:c.name||'Character'};}
+function scope(ctx){const c=char(ctx);const id=ctx.chatId??ctx.getCurrentChatId?.()??c?.chat;if(!c?.avatar||id==null||id===''||ctx.mainApi!=='openai')return null;return {avatar:c.avatar,chatId:String(id),name:c.name||'Character'};}
 const same=(a,b)=>a&&b&&a.avatar===b.avatar&&a.chatId===b.chatId;
 const $=k=>panel.querySelector('[data-nm="'+k+'"]');
 const status=t=>{$('status').textContent=t;};
@@ -20,8 +22,12 @@ function refresh(){
   if(!panel)return;
   const ctx=context(), sc=scope(ctx);
   $('scope').textContent=sc?'Карточка: '+sc.name+' · '+(config(ctx).books[sc.avatar]||'лорбук будет создан при сохранении'):'Открой личный чат с Chat Completion.';
-  $('analyze').disabled=busy||generating||!sc;
-  $('save').disabled=busy||generating||!pending||!same(pending.scope,sc);
+  const count=collectMessages(ctx.chat||[],50).length;
+  const hasUser=collectMessages(ctx.chat||[],50).some(r=>r.role==='user');
+  const reason=busy?'Выполняется операция памяти.':generating()?'Идёт генерация ответа.':!sc?'Нет активного личного чата Chat Completion.':!hasUser?'Напиши хотя бы одно сообщение.':'Доступно сообщений: '+count+' из 50. Минимум — одно сообщение пользователя.';
+  $('availability').textContent=reason;
+  $('analyze').disabled=busy||generating()||!sc||!hasUser;
+  $('save').disabled=busy||generating()||!pending||!same(pending.scope,sc);
 }
 function validateScope(sc){if(!same(sc,scope(context())))throw Error('Чат изменился. Повтори анализ в нужном чате.');}
 async function readBook(ctx,name){
@@ -30,7 +36,7 @@ async function readBook(ctx,name){
   return data;
 }
 async function analyze(){
-  if(busy||generating)return;
+  if(busy||generating())return;
   discard(); const ctx=context(), sc=scope(ctx);
   if(!sc)return;
   const rows=collectMessages(ctx.chat||[],50);
@@ -55,7 +61,7 @@ async function verifiedRead(ctx,name){
   return await r.json();
 }
 async function save(){
-  if(busy||generating||!pending)return;
+  if(busy||generating()||!pending)return;
   const job=pending,ctx=context();busy=true;refresh();
   try{
     validateScope(job.scope);
@@ -102,9 +108,9 @@ async function save(){
 export function initMemory(){
   const parent=document.querySelector('#nocturne-suite-settings .inline-drawer-content');if(!parent||document.getElementById('nocturne-memory-alpha'))return;
   panel=document.createElement('section');panel.id='nocturne-memory-alpha';
-  panel.innerHTML=`<hr><h4>Memory System · alpha.1</h4>
+  panel.innerHTML=`<hr><h4>Memory System · alpha.1.1</h4>
   <small data-nm="scope"></small>
-  <div><button type="button" class="menu_button" data-nm="analyze">Проанализировать последние 50 сообщений</button></div>
+  <div><button type="button" class="menu_button" data-nm="analyze">Проанализировать до 50 сообщений</button></div><small data-nm="availability" role="status"></small>
   <small>Один платный запрос к активной модели. Только ручной запуск; ничего не сохраняется без подтверждения.</small>
   <p data-nm="status" role="status">Готово к анализу.</p>
   <textarea data-nm="result" class="text_pole" rows="12" hidden aria-label="Предпросмотр воспоминаний"></textarea>
@@ -119,7 +125,10 @@ export function initMemory(){
   const ctx=context(),on=(key,fn)=>{if(ctx.eventTypes[key])ctx.eventSource.on(ctx.eventTypes[key],fn);};
   on('CHAT_CHANGED',()=>{discard();status('Чат изменился.');refresh();});
   on('MAIN_API_CHANGED',()=>{discard();refresh();});
-  on('GENERATION_STARTED',()=>{generating=true;refresh();});
-  for(const event of ['GENERATION_ENDED','GENERATION_STOPPED'])on(event,()=>{generating=false;refresh();});
+  // Read ST's live state rather than latching GENERATION_STARTED (also emitted on dry runs).
+  const deferRefresh=()=>{refresh();setTimeout(refresh,100);};
+  for(const event of ['GENERATION_STARTED','GENERATION_AFTER_COMMANDS','GENERATION_ENDED','GENERATION_STOPPED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','CHARACTER_SELECTED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,deferRefresh);
+  if(document.body)new MutationObserver(refresh).observe(document.body,{attributes:true,attributeFilter:['data-generating']});
+  panel.addEventListener('pointerenter',refresh);
   refresh();
 }
