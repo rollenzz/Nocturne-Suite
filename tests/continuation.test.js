@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {beginContinuation,applyContinuation,finalizeContinuation,verifyContinuation,clearContinuation,continuationPrompt,REQUEST,followupDiagnostic} from '../modules/continuation.js';
+import {beginContinuation,applyContinuation,finalizeContinuation,verifyContinuation,clearContinuation,continuationPrompt,REQUEST,SWIPE_REQUEST,followupDiagnostic} from '../modules/continuation.js';
 import {buildStickerPrompt} from '../modules/sticker-core.js';
 const user={is_user:true,mes:'hello'},bot={is_user:false,mes:'hello'};
 const context=()=>({chat:[user,bot],chatId:'one',mainApi:'openai',characterId:0,characters:[{avatar:'s.png'}],extensionSettings:{nocturne_suite:{time:{characters:['s.png']}}},extensionPrompts:{other:1}});
@@ -51,3 +51,33 @@ test('no continuation after a user turn or a system message',()=>{
  assert.equal(continuationPrompt([bot,{...bot,is_system:true}],'normal'),'');
 });
 test('sticker prompt requires final standalone line',()=>{assert.match(buildStickerPrompt(new Set(['happy'])),/с новой строки/);assert.match(buildStickerPrompt(new Set(['happy'])),/После маркера не пиши ничего/);});
+
+test('swiping a follow-up restores the hidden user turn without modifying chat',()=>{
+ const ctx=context(),followup={is_user:false,mes:'how are you?'};
+ ctx.chat.push(followup);const history=JSON.stringify(ctx.chat);
+ assert.equal(beginContinuation(ctx,'swipe'),true);
+ // ST excludes the swipe target from coreChat.
+ const core=ctx.chat.slice(0,-1).map((m,index)=>({...m,index}));
+ assert.equal(applyContinuation(ctx,'swipe',core),true);
+ const data={prompt:[{role:'assistant',content:'hello'}]};
+ assert.equal(finalizeContinuation(ctx,data),true);
+ assert.deepEqual(data.prompt.at(-1),{role:'user',content:SWIPE_REQUEST});
+ assert.equal(finalizeContinuation(ctx,data),false);
+ assert.equal(verifyContinuation(ctx,{messages:data.prompt}),true);
+ assert.match(followupDiagnostic(),/Свайп продолжения: подтверждён/);
+ assert.equal(JSON.stringify(ctx.chat),history);
+ clearContinuation(ctx);
+ // The next swipe reconstructs its context independently, even after reload.
+ assert.equal(beginContinuation(ctx,'swipe'),true);
+ assert.equal(applyContinuation(ctx,'swipe',core),true);
+ assert.equal(finalizeContinuation(ctx,{prompt:[]}),true);
+});
+test('ordinary swipes, initial greeting and changed context are excluded',()=>{
+ const ctx=context();
+ assert.equal(beginContinuation(ctx,'swipe'),false);
+ ctx.chat=[bot];assert.equal(beginContinuation(ctx,'swipe'),false);
+ ctx.chat=[user,bot,{is_user:false,mes:'new'}];
+ assert.equal(beginContinuation(ctx,'swipe'),true);
+ assert.equal(applyContinuation(ctx,'swipe',ctx.chat.map((m,index)=>({...m,index}))),false);
+ assert.equal(finalizeContinuation(ctx,{prompt:[]}),false);
+});
