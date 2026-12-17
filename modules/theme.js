@@ -3,6 +3,7 @@ const ctx=()=>globalThis.SillyTavern.getContext();
 export const DEFAULT_THEME={enabled:true,avatars:false,animations:true,userColor:'#551616',characterColor:'#303033',background:'#141416'};
 function config(c=ctx()){
  const root=c.extensionSettings;root.nocturne_suite??={};root.nocturne_suite.theme??={cards:{}};
+ root.nocturne_suite.theme.cards??={};
  return root.nocturne_suite.theme;
 }
 function current(c=ctx()){
@@ -29,7 +30,7 @@ function observe(){
    }
   });
  });
- observer.observe(chat,{childList:true});
+ observer.observe(chat,{childList:true,subtree:true});
 }
 export function refreshTheme(reset=false){
  observe();const c=ctx(),sc=current(c);
