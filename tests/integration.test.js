@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const prompts={other:{value:'unrelated'}};
+const handlers={};
+const ctx={extensionSettings:{nocturne_suite:{time:{enabled:true,characters:['sylus.png']}}},characters:[{name:'Сайлас',avatar:'sylus.png'},{name:'Other',avatar:'other.png'}],characterId:0,mainApi:'openai',extensionPrompts:prompts,chat:[],eventTypes:{GENERATION_STARTED:'started',CHAT_CHANGED:'changed',MAIN_API_CHANGED:'api',APP_READY:'ready'},eventSource:{on:(n,fn)=>handlers[n]=fn},setExtensionPrompt:(key,value,position,depth,scan,role)=>{prompts[key]={value,position,depth,scan,role};}};
+globalThis.SillyTavern={getContext:()=>ctx};
+globalThis.document={readyState:'complete',getElementById:()=>null,querySelector:()=>null};
+await import('../index.js');
+const hook=globalThis.nocturneSuiteGenerationInterceptor;
+const now=Date.now();
+const chat=[{is_user:true,send_date:now-5*3600000,mes:'a'},{is_user:false,send_date:now-4*3600000,mes:'b'},{is_user:true,send_date:now-5000,mes:'c'}];
+const prefix='nocturne_suite_time_';
+const own=()=>Object.keys(prompts).filter(x=>x.startsWith(prefix));
+test('native injection, reset, scope, and skip auxiliary requests',async()=>{
+ await hook(chat,8000,()=>{},'normal'); assert.equal(own().length,2);assert.equal(prompts[prefix+'current'].role,0);assert.equal(prompts[prefix+'current'].scan,false);assert.equal(prompts[prefix+'depth_1'].depth,1);
+ await hook(chat,8000,()=>{},'normal');assert.equal(own().length,2);
+ await hook(chat.slice(-1),8000,()=>{},'swipe');assert.equal(own().length,1);
+ await hook(chat,8000,()=>{},'quiet');assert.equal(own().length,0);
+ await hook(chat,8000,()=>{},'normal');handlers.changed();assert.equal(own().length,0);
+ ctx.characterId=1;await hook(chat,8000,()=>{},'normal');assert.equal(own().length,0);
+ ctx.characterId=0;ctx.groupId='g';await hook(chat,8000,()=>{},'normal');assert.equal(own().length,0);delete ctx.groupId;
+ ctx.extensionSettings.nocturne_suite.time.enabled=false;await hook(chat,8000,()=>{},'normal');assert.equal(own().length,0);
+ assert.equal(prompts.other.value,'unrelated');assert.deepEqual(chat.map(x=>x.mes),['a','b','c']);
+});
