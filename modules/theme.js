@@ -1,6 +1,7 @@
+import {parseTimestamp,localParts} from './time.js';
 // Presentation only: never alters a saved message or an API request.
 const ctx=()=>globalThis.SillyTavern.getContext();
-export const DEFAULT_THEME={enabled:true,avatars:false,animations:true,userColor:'#551616',characterColor:'#303033',background:'#141416'};
+export const DEFAULT_THEME={enabled:true,avatars:false,animations:true,timestamps:true,userColor:'#551616',characterColor:'#303033',background:'#141416'};
 function config(c=ctx()){
  const root=c.extensionSettings;root.nocturne_suite??={};root.nocturne_suite.theme??={cards:{}};
  root.nocturne_suite.theme.cards??={};
@@ -17,8 +18,29 @@ let root=null,chat=null,observer=null,seen=new WeakSet(),lastId=null,initialized
 let resizeObserver=null,observedBubbles=new Set(),layoutFrame=0;
 function setVar(row,key,value){if(row.style.getPropertyValue(key)!==value)row.style.setProperty(key,value);}
 function scheduleLayout(){if(layoutFrame)return;layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;layoutSwipes();});}
+export function messageTime(value,legacyParser){
+ const ms=parseTimestamp(value,legacyParser);
+ return ms===null?'':localParts(ms).time;
+}
+function renderTimestamps(){
+ if(!chat)return;
+ const c=ctx(),show=chat.classList.contains('noc-ios-timestamps');
+ for(const row of rows(chat)){
+  const block=row.querySelector(':scope > .mes_block'),bubble=block?.querySelector(':scope > .mes_text');
+  if(!block||!bubble)continue;
+  let label=block.querySelector(':scope > .noc-message-time');
+  const id=Number(row.getAttribute('mesid'));
+  const m=Number.isInteger(id)&&id>=0?c.chat?.[id]:null;
+  const time=show&&m&&!m.is_system&&typeof m.is_user==='boolean'?messageTime(m.send_date,c.timestampToMoment):'';
+  if(!time){if(label)label.remove();continue;}
+  if(!label){label=document.createElement('span');label.className='noc-message-time';bubble.after(label);}
+  if(label.textContent!==time)label.textContent=time;
+  if(label.previousElementSibling!==bubble)bubble.after(label);
+ }
+}
 function layoutSwipes(){
  if(!chat)return;
+ renderTimestamps();
  const active=chat.classList.contains('noc-ios');
  const targets=new Set();
  for(const row of rows(chat)){
@@ -76,6 +98,7 @@ export function refreshTheme(reset=false){
   chat.classList.toggle('noc-ios',active);
   chat.classList.toggle('noc-ios-avatars',active&&s.avatars);
   chat.classList.toggle('noc-ios-motion',active&&s.animations);
+  chat.classList.toggle('noc-ios-timestamps',active&&s.timestamps);
   document.body.classList.toggle('noc-ios-active',active);
   for(const [key,value] of [['user',s?.userColor],['character',s?.characterColor],['background',s?.background]]){
    const fallback=DEFAULT_THEME[key==='background'?'background':key+'Color'];
@@ -100,6 +123,7 @@ export function mountTheme(parent){
  <label class="checkbox_label"><span>Режим мессенджера</span><input type="checkbox" data-theme-key="enabled"></label>
  <label class="checkbox_label"><span>Показывать аватарки</span><input type="checkbox" data-theme-key="avatars"></label>
  <label class="checkbox_label"><span>Анимации сообщений</span><input type="checkbox" data-theme-key="animations"></label>
+ <label class="checkbox_label"><span>Время под сообщениями</span><input type="checkbox" data-theme-key="timestamps"></label>
  </div><h3>Цвета</h3><div class="noc-settings-group noc-color-group">
  <label>Мои сообщения<input type="color" data-theme-key="userColor"></label>
  <label>Сообщения персонажа<input type="color" data-theme-key="characterColor"></label>
