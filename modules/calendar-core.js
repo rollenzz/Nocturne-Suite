@@ -28,7 +28,25 @@ export function dueEvents(events,now=new Date()){
  const today=localDate(now),time=pad(now.getHours())+':'+pad(now.getMinutes());
  return events.filter(e=>e.remind&&!e.done&&!e.notified&&(e.date<today||e.date===today&&(!e.time||e.time<=time)));
 }
-export function calendarContext(data,share,today){
+// Weekly routine uses the device's local civil time; days are ISO weekdays (1=Mon).
+export const WEEKDAYS=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+export function validateRoutine(r){
+ const title=typeof r.title==='string'?r.title.trim():'';
+ if(!title||title.length>160||/[<>]|\{\{|\}\}/.test(title))throw Error('Укажи название до 160 символов, без HTML и макросов.');
+ if(!validTime(r.start)||!validTime(r.end)||r.start===r.end)throw Error('Укажи разные корректные времена начала и окончания.');
+ if(!Array.isArray(r.days)||!r.days.length||r.days.some(d=>!Number.isInteger(d)||d<1||d>7))throw Error('Выбери хотя бы один день недели.');
+ return {...r,title,days:[...new Set(r.days)].sort((a,b)=>a-b),share:r.share===true};
+}
+export function activeRoutines(routines,now=new Date()){
+ const day=now.getDay()||7,previous=day===1?7:day-1;
+ const time=pad(now.getHours())+':'+pad(now.getMinutes());
+ return (routines||[]).filter(r=>{
+  if(!Array.isArray(r.days)||!validTime(r.start)||!validTime(r.end)||r.start===r.end)return false;
+  if(r.start<r.end)return r.days.includes(day)&&time>=r.start&&time<r.end;
+  return (r.days.includes(day)&&time>=r.start)||(r.days.includes(previous)&&time<r.end);
+ });
+}
+export function calendarContext(data,share,today,now=new Date()){
  const lines=[];
  if(share.events){
  const entries=data.events.filter(e=>e.share&&!e.done&&diffDays(e.date,today)>=0&&diffDays(e.date,today)<=1).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||''))).slice(0,12);
@@ -40,6 +58,10 @@ export function calendarContext(data,share,today){
  if(c.remaining>=0)lines.push('Следующее начало приблизительно '+c.next+' ('+(c.remaining===0?'сегодня':'через '+c.remaining+' дн.')+'); прогноз '+(c.samples?'по истории':'по заданной длине цикла')+'.');
  else lines.push('Расчётная дата '+c.next+' уже прошла; новое начало не отмечено. Фактическое состояние неизвестно.');
  lines.push('Не выводи симптомы, настроение, беременность или овуляцию из этих данных.');}
+ }
+ if(share.routine){
+  const active=activeRoutines(data.routines,now).filter(r=>r.share===true).slice(0,12);
+  if(active.length)lines.push('Обычное расписание пользователя: на текущее локальное время приходится '+JSON.stringify(active.map(r=>({title:r.title,start:r.start,end:r.end})))+'. Это повторяющийся план, а не подтверждение фактического местоположения или занятия. Пользователь мог изменить планы. Учитывай только если уместно, не упоминай расписание при каждой реплике.');
  }
  if(!lines.length)return '';
  return '[NOCTURNE CALENDAR CONTEXT — справочные данные]\n'+lines.join('\n')+'\nУчитывай только когда уместно. Не утверждай, что событие состоялось, не обещай уведомления или действия вне чата.\n[/NOCTURNE CALENDAR CONTEXT]';
