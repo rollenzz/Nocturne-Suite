@@ -424,3 +424,42 @@ body.noc-ios-active #form_sheld.isExecutingCommandsFromChatInput #rightSendForm>
  text-shadow:none!important;pointer-events:none;white-space:nowrap;
 }
 #chat.noc-ios.noc-ios-timestamps .mes[is_user="true"] .mes_block>.noc-message-time{align-self:flex-end!important}
+
+/* Stop occupies exactly the same slot as Send; preserve native display and click handler. */
+body.noc-ios-active #rightSendForm>#mes_stop{
+ box-sizing:border-box!important;flex:0 0 36px!important;flex-shrink:0!important;
+ width:36px!important;min-width:36px!important;max-width:36px!important;
+ height:36px!important;min-height:36px!important;max-height:36px!important;
+ aspect-ratio:1/1!important;border-radius:50%!important;border:0!important;
+ align-self:center!important;position:relative!important;order:2!important;
+ margin:0!important;padding:0!important;background:var(--noc-composer-user,#551616)!important;
+ color:#fff!important;opacity:1!important;box-shadow:none!important;
+}
+body.noc-ios-active #rightSendForm>#mes_stop>i{
+ position:absolute!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%)!important;
+ display:block!important;width:12px!important;height:12px!important;
+ border-radius:3px!important;background:currentColor!important;margin:0!important;padding:0!important;
+}
+body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
+/* The intermediate 2/1 counter is not a valid swipe selection. */
+#chat.noc-ios.noc-generating .mes[is_user="false"]>:is(.swipe_left,.swipeRightBlock){
+ visibility:hidden!important;pointer-events:none!important;
+}
+#chat.noc-ios.noc-generating .mes[is_user="false"]>:is(.swipe_left,.swipeRightBlock) *{
+ visibility:hidden!important;pointer-events:none!important;
+}
+/* Rounded weekly schedule cards. */
+#nocturne-dashboard .noc-routine-card{
+ display:flex;flex-direction:column;gap:7px;background:#29292d;border-radius:17px;
+ padding:13px;margin:9px 0;border:1px solid transparent;
+}
+#nocturne-dashboard .noc-routine-now{border-color:#a75b60;background:#30272b}
+#nocturne-dashboard .noc-routine-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#nocturne-dashboard .noc-routine-hours{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;color:#f0c5c7}
+#nocturne-dashboard .noc-routine-tag{font-size:11px;color:#c5aeb1;background:#3e3035;border-radius:20px;padding:4px 8px}
+#nocturne-dashboard .noc-routine-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:10px 0}
+#nocturne-dashboard .noc-routine-days button.menu_button{
+ width:100%!important;min-width:0!important;min-height:34px!important;padding:4px 1px!important;
+ margin:0!important;font-size:12px!important;white-space:nowrap!important;border-radius:12px!important;
+}
+#nocturne-dashboard .noc-routine-days button[aria-pressed=true]{background:#74363f!important;color:#fff!important}
