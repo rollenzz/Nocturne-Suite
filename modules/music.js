@@ -1,4 +1,4 @@
-import {parseSpotifyLink,parseMusicMarker,selectMatch,searchURL,metadata,MUSIC_PROMPT} from './music-core.js';
+import {parseSpotifyLink,parseMusicMarker,selectMatch,searchURL,metadata,imageURL,MUSIC_PROMPT} from './music-core.js';
 import {connect,disconnect,forgetClient,finishCallback,redirectURI,getClient,connected,spotifyGet} from './music-auth.js';
 const KEY='nocturne_suite_music',ctx=()=>globalThis.SillyTavern.getContext();
 function config(c=ctx()){const root=c.extensionSettings.nocturne_suite??={};return root.music??={enabled:false};}
@@ -12,19 +12,31 @@ export function applyMusic(c,type){
  if(active(c)&&c.mainApi==='openai'&&['normal','regenerate','swipe','continue'].includes(type||'normal'))c.setExtensionPrompt(KEY,MUSIC_PROMPT,1,0,false,0);
 }
 const cache=new Map(),pending=new Map();
+let lastLookup='Запросов к каталогу пока не было.';
+function lookupStatus(value){lastLookup=value;status();}
+async function publicPreview(link){
+ const r=await fetch('https://open.spotify.com/oembed?url='+encodeURIComponent(link.url),{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
+ if(!r.ok)throw Error('oEmbed HTTP '+r.status);
+ const d=await r.json();
+ if(d.provider_name!=='Spotify'||typeof d.title!=='string'||!d.title.trim())throw Error('oEmbed не вернул название');
+ return {...link,title:d.title,artist:'',image:imageURL(d.thumbnail_url),explicit:false,preview:true};
+}
 let epoch=0,work=Promise.resolve();
 function resetCache(){epoch++;cache.clear();pending.clear();work=Promise.resolve();}
 async function resolve(request,link){
  const key=link?link.url:JSON.stringify(request),hit=cache.get(key);
  if(hit&&Date.now()-hit.at<600000)return hit.value;
  if(pending.has(key))return pending.get(key);
- if(!connected())return null;
+ if(!connected()&&!link)throw Error('Сессия Spotify не найдена в этой вкладке. Подключи аккаунт для поиска.');
  const version=epoch;
  const job=work.catch(()=>{}).then(async()=>{
-  if(version!==epoch||!connected()||!active())return null;
+  if(version!==epoch||!active())throw Error('Загрузка отменена');
   let result;
-  if(link)result=metadata(await spotifyGet('/'+link.type+'s/'+link.id));
-  else{
+  if(link){
+   let reason=connected()?'':'нет сессии Web API';
+   if(connected())try{result=metadata(await spotifyGet('/'+link.type+'s/'+link.id));if(!result)reason='Web API не вернул необходимые поля';}catch(e){reason=e.message;}
+   if(!result){try{result=await publicPreview(link);}catch(e){throw Error((reason?reason+'; ':'')+'превью: '+(e.name==='TypeError'?'сеть или CORS':e.message));}}
+  }else{
    const q=new URLSearchParams({q:request.artist+' '+request.title,type:request.type,limit:'10'});
    const response=await spotifyGet('/search?'+q);
    result=metadata(selectMatch(response?.[request.type+'s']?.items,request));
@@ -61,16 +73,22 @@ let viewport=null;
 const cardRequests=new WeakMap();
 function hydrate(card){
  const data=cardRequests.get(card);
- if(!data||data.started||!connected()||!card.isConnected||!active())return;
+ if(!data||data.started||!card.isConnected||!active())return;
  data.started=true;viewport?.unobserve(card);
  const {request,link}=data,version=epoch;
+ lookupStatus('Загрузка карточки…');
+ fill(card,request,link,null,'Загрузка…');
  resolve(request,link).then(meta=>{
   if(version!==epoch||!card.isConnected||!active())return;
-  fill(card,request,link,meta,!meta&&!link?'Точное совпадение не найдено.':'');
- }).catch(e=>{if(version===epoch&&card.isConnected&&active())fill(card,request,link,null,e.message+' — можно открыть ссылку.');});
+  const note=!meta?'Точное совпадение не найдено.':'';
+  lookupStatus(meta?(meta.preview?'Название и обложка получены через oEmbed.':'Данные получены через Web API.') : note);
+  fill(card,request,link,meta,note);
+ }).catch(e=>{if(version===epoch&&card.isConnected&&active()){const message=e.name==='TypeError'?'Не удалось связаться со Spotify (сеть или CORS).':e.message;lookupStatus(message);fill(card,request,link,null,message+' — ссылка остаётся доступной.');}});
 }
 function watchCard(card){
- if(!connected())return;
+ if(!card.isConnected)return;
+ const rect=card.getBoundingClientRect();
+ if(rect.height>0&&rect.bottom>=-150&&rect.top<=window.innerHeight+150){hydrate(card);return;}
  if(typeof IntersectionObserver!=='function'){hydrate(card);return;}
  viewport??=new IntersectionObserver(entries=>{
   for(const entry of entries)if(entry.isIntersecting)hydrate(entry.target);
@@ -80,7 +98,7 @@ function watchCard(card){
 function makeCard(source,request,link){
  const card=el('span','noc-music-card');
  originals.set(card,source);cardRequests.set(card,{request,link,started:false});
- fill(card,request,link,null,connected()?'':link?'':'Подключи Spotify для точного поиска.');
+ fill(card,request,link,null,'Ожидание загрузки…');
  return card;
 }
 function restore(chat){
@@ -140,17 +158,20 @@ function status(){
  root.querySelector('[data-music="enabled"]').checked=config().enabled===true;
  root.querySelector('[data-music="status"]').textContent=notice||(connected()?'Spotify подключён в этой вкладке.':'Spotify не подключён.');
  root.querySelector('[data-music="redirect"]').textContent=redirectURI();
+ root.querySelector('[data-music="lookup"]').textContent=lastLookup;
+ root.querySelector('[data-music="session"]').textContent=connected()?'Сессия Web API доступна в этой вкладке.':'Сессии Web API в этой вкладке нет. Прямые ссылки могут загрузиться через oEmbed.';
 }
 export function mountMusic(parent){
  if(root)return root;
  root=el('details','noc-music-settings');
- root.innerHTML='<summary>Music Sharing · Spotify</summary><label class="checkbox_label"><span>Музыкальные карточки</span><input type="checkbox" data-music="enabled"></label><small>Работает в привязанных чатах. При включении ссылки и запросы на конкретные песни отправляются в Spotify для получения карточек. Данные из Spotify не добавляются в память или промпт.</small><label>Client ID<input type="text" class="text_pole" data-music="client" autocomplete="off" spellcheck="false" maxlength="32" placeholder="Client ID приложения"></label><small>Redirect URI для Developer Dashboard:</small><code data-music="redirect"></code><button type="button" class="menu_button" data-music="copy">Скопировать Redirect URI</button><button type="button" class="menu_button" data-music="connect">Подключить Spotify</button><button type="button" class="menu_button" data-music="disconnect">Отключить и очистить сессию</button><small data-music="status" role="status"></small><a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify Developer Dashboard</a>';
+ root.innerHTML='<summary>Music Sharing · Spotify</summary><label class="checkbox_label"><span>Музыкальные карточки</span><input type="checkbox" data-music="enabled"></label><small>Работает в привязанных чатах. При включении ссылки и запросы на конкретные песни отправляются в Spotify для получения карточек. Данные из Spotify не добавляются в память или промпт.</small><label>Client ID<input type="text" class="text_pole" data-music="client" autocomplete="off" spellcheck="false" maxlength="32" placeholder="Client ID приложения"></label><small>Redirect URI для Developer Dashboard:</small><code data-music="redirect"></code><button type="button" class="menu_button" data-music="copy">Скопировать Redirect URI</button><button type="button" class="menu_button" data-music="connect">Подключить Spotify</button><button type="button" class="menu_button" data-music="disconnect">Отключить и очистить сессию</button><small data-music="status" role="status"></small><small data-music="session"></small><button type="button" class="menu_button" data-music="reload">Перезагрузить музыкальные карточки</button><small data-music="lookup" role="status"></small><a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify Developer Dashboard</a>';
  parent.append(root);
  const $=k=>root.querySelector('[data-music="'+k+'"]');
  $('client').value=getClient();
  $('enabled').onchange=()=>{const c=ctx();config(c).enabled=$('enabled').checked;c.saveSettingsDebounced();clearMusic(c);resetCache();rebuild();status();};
  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(redirectURI());notice='Адрес скопирован.';}catch{notice='Скопируй адрес вручную.';}status();};
  $('connect').onclick=async()=>{try{notice='Открываю Spotify…';status();await connect($('client').value);}catch(e){notice=e.message;status();}};
+ $('reload').onclick=()=>{resetCache();lastLookup='Повторная загрузка карточек…';rebuild();status();};
  $('disconnect').onclick=()=>{forgetClient();resetCache();$('client').value='';notice='Сессия очищена.';rebuild();status();};
  status();return root;
 }
@@ -159,8 +180,10 @@ export function initMusic(){
  const c=ctx(),on=(name,fn)=>{if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],fn);};
  on('GENERATION_STARTED',(_type,_opts,dryRun)=>{if(!dryRun)generating=true;});
  for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])on(name,()=>{generating=false;clearMusic();queue();});
- on('CHAT_CHANGED',()=>{generating=false;clearMusic();viewport?.disconnect();observe();queue();status();});
+ on('CHAT_CHANGED',()=>{generating=false;clearMusic();resetCache();viewport?.disconnect();observe();rebuild();status();});
  on('APP_READY',()=>{observe();queue();status();});
+ window.addEventListener('pageshow',()=>{observe();queue();status();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){observe();queue();status();}});
  for(const name of ['CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED'])on(name,queue);
  finishCallback().then(ok=>{if(ok){notice='Spotify подключён.';const live=ctx();config(live).enabled=true;live.saveSettingsDebounced();resetCache();rebuild();}status();}).catch(e=>{notice=e.message;status();});
 }
