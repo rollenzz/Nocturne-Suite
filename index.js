@@ -1,3 +1,4 @@
+import {suiteActive,chatIdentity,scopeRevision,filterMemoryLore} from './modules/scope.js';
 import {initMusic,applyMusic,clearMusic} from './modules/music.js';
 import {armReasoningProbe,cancelReasoningProbe} from './modules/reasoning-probe.js';
 import {initTheme,refreshTheme} from './modules/theme.js';
@@ -26,6 +27,7 @@ function character(ctx) {
     return c?.avatar ? c : null;
 }
 function active(ctx) {
+    if(!suiteActive(ctx))return false;
     const s=settings(ctx), c=character(ctx);
     return s.enabled===true && c && s.characters.includes(c.avatar) && ctx.mainApi==='openai';
 }
@@ -43,13 +45,18 @@ function applyTime(ctx,chat,type) {
     for(const m of data.markers) ctx.setExtensionPrompt(PREFIX+'depth_'+m.depth,m.text,1,m.depth,false,0);
     updatePreview(data,'Последняя фактическая инъекция (до сборки API-запроса)');
 }
+function clearSuite(ctx=context()){clearTime(ctx);clearCalendar(ctx);clearStickers(ctx);clearMusic(ctx);clearContinuation(ctx);}
 globalThis.nocturneSuiteGenerationInterceptor=async function(chat, _contextSize, _abort, type) {
-    const ctx=context();
+    const ctx=context(),id=chatIdentity(ctx),rev=scopeRevision();
+    const valid=()=>suiteActive(context())&&chatIdentity(context())===id&&scopeRevision()===rev;
+    if(!valid()){clearSuite(ctx);return;}
     try { applyTime(ctx,chat,type); }
     catch(e) { clearTime(ctx); console.warn('[Nocturne] Time Awareness skipped:',e); }
     try { applyCalendar(ctx,type); } catch(e) {clearCalendar(ctx);console.warn('[Nocturne] Calendar skipped:',e);}
     try { await applyStickers(ctx,type,chat); } catch(e) {clearStickers(ctx);console.warn('[Nocturne] Stickers skipped:',e);}
+    if(!valid()){clearSuite(context());return;}
     try { await applyMusic(ctx,type,chat); } catch(e) {clearMusic(ctx);console.warn('[Nocturne] Music skipped:',e);}
+    if(!valid()){clearSuite(context());return;}
     try { applyContinuation(ctx,type,chat); } catch(e) {clearContinuation(ctx);console.warn('[Nocturne] Follow-up skipped:',e);}
 };
 function updatePreview(data,caption) {
@@ -75,7 +82,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.6.0-alpha.5</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.6.0-alpha.6</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Time Awareness</h4><label class="checkbox_label"><input type="checkbox" data-noc="enabled"> Включить временной контекст</label>
     <div data-noc="character"></div><label class="checkbox_label"><input type="checkbox" data-noc="bind"> Использовать для текущей карточки (во всех её личных чатах)</label>
     <label class="checkbox_label"><input type="checkbox" data-noc="history"> Разметка смены дней и пауз от 3 часов</label>
@@ -98,8 +105,8 @@ function mount() {
     const report=t=>{el.querySelector('[data-noc="probe-result"]').textContent=t;};
     el.querySelector('[data-noc="probe-start"]').onclick=()=>{
         const c=context(),id=character(c)?.avatar,chatId=c.chatId??c.getCurrentChatId?.();
-        if(!id){report('Открой личный чат.');return;}
-        armReasoningProbe(report,()=>{const live=context();return character(live)?.avatar===id&&(live.chatId??live.getCurrentChatId?.())===chatId;});
+        if(!id||!suiteActive(c)){report('Включи Nocturne в этом личном чате.');return;}
+        armReasoningProbe(report,()=>{const live=context();return suiteActive(live)&&character(live)?.avatar===id&&(live.chatId??live.getCurrentChatId?.())===chatId;});
     };
     el.querySelector('[data-noc="probe-cancel"]').onclick=()=>{cancelReasoningProbe();report('Нет проверки.');};
     refreshPanel();
@@ -107,9 +114,11 @@ function mount() {
 function init(){
     const ctx=context();settings(ctx);mount();initTheme();initMusic();
     const on=(name,fn)=>{if(ctx.eventTypes[name])ctx.eventSource.on(ctx.eventTypes[name],fn);};
-    on('GENERATION_STARTED',(type,options,dryRun)=>{clearTime();clearCalendar();clearStickers();clearMusic();if(!dryRun)beginContinuation(context(),type,options,false,document.querySelector('#send_textarea')?.value??'');});
-    on('GENERATE_AFTER_DATA',(data,dryRun)=>{finalizeContinuation(context(),data,dryRun);updateFollowupStatus();});
-    on('CHAT_COMPLETION_SETTINGS_READY',data=>{verifyContinuation(context(),data);updateFollowupStatus();});
+    on('WORLDINFO_ENTRIES_LOADED',groups=>filterMemoryLore(context(),groups));
+    window.addEventListener('nocturne:scope-changed',()=>{clearSuite();cancelReasoningProbe();const p=document.querySelector('[data-noc="probe-result"]');if(p)p.textContent='Нет проверки.';refreshPanel();updatePreview(null,'Диагностика');});
+    on('GENERATION_STARTED',(type,options,dryRun)=>{clearTime();clearCalendar();clearStickers();clearMusic();if(!dryRun&&suiteActive(context()))beginContinuation(context(),type,options,false,document.querySelector('#send_textarea')?.value??'');});
+    on('GENERATE_AFTER_DATA',(data,dryRun)=>{if(suiteActive(context()))finalizeContinuation(context(),data,dryRun);updateFollowupStatus();});
+    on('CHAT_COMPLETION_SETTINGS_READY',data=>{if(suiteActive(context()))verifyContinuation(context(),data);updateFollowupStatus();});
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context());});
     on('GENERATION_STOPPED',()=>{clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context());});
     on('CHAT_CHANGED',()=>{cancelReasoningProbe();const p=document.querySelector('[data-noc="probe-result"]');if(p)p.textContent='Нет проверки.';clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context());refreshPanel();updatePreview(null,'Диагностика');});
@@ -117,6 +126,6 @@ function init(){
     on('APP_READY',()=>{mount();refreshPanel();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.6.0-alpha.5 loaded');
+    console.info('[Nocturne] Suite 0.6.0-alpha.6 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
