@@ -10,7 +10,7 @@ const b64=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 let refreshJob=null,epoch=0;
 export function disconnect(){
- epoch++;remove(TOKEN);remove(PENDING);
+ epoch++;refreshJob=null;remove(TOKEN);remove(PENDING);
 }
 export function forgetClient(){disconnect();remove(CLIENT);localStorage.removeItem(CLIENT);}
 export async function connect(client){
@@ -50,7 +50,7 @@ async function access(force=false){
  if(!t?.access_token)throw Error('Подключи Spotify в настройках Nocturne.');
  if(!force&&t.expires>Date.now()+60000)return t.access_token;
  if(!t.refresh_token)throw Error('Сессия истекла. Подключи Spotify снова.');
- if(!refreshJob)refreshJob=tokenRequest({grant_type:'refresh_token',refresh_token:t.refresh_token,client_id:getClient()},t,epoch).finally(()=>{refreshJob=null;});
+ if(!refreshJob){const job=tokenRequest({grant_type:'refresh_token',refresh_token:t.refresh_token,client_id:getClient()},t,epoch).finally(()=>{if(refreshJob===job)refreshJob=null;});refreshJob=job;}
  return refreshJob;
 }
 let blockedUntil=0;
