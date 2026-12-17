@@ -31,6 +31,7 @@ function refresh(){
   $('save').disabled=busy||generating()||!pending||!same(pending.scope,sc);
   $('book').disabled=busy||!sc||!!pending;
   $('import').disabled=busy||!sc;
+  $('discard').disabled=busy||!pending;
   $('reload').disabled=busy||!sc;
 }
 function validateScope(sc){if(!same(sc,scope(context())))throw Error('Чат изменился. Повтори анализ в нужном чате.');}
@@ -99,8 +100,10 @@ async function save(){
       e.nocturne={type:m.type,chatId:job.scope.chatId,sources:m.sources,createdAt:new Date().toISOString()};
       added.push(e);
     }
+    status('Записываю '+added.length+' воспоминаний в '+name+'…');
     await persist(ctx,name,next,added);
     config(ctx).books[job.scope.avatar]=name;job.book=name;ctx.saveSettingsDebounced();
+    status('Запись подтверждена. Привязываю лорбук к карточке…');
     await wi.charUpdateAddAuxWorld(job.scope.avatar,name);
     ctx.saveSettingsDebounced();
     discard();status('Сервер подтвердил: сохранено '+added.length+' записей в '+name+'. Лорбук привязан к карточке.');await loadArchive();
@@ -136,7 +139,9 @@ async function loadArchive(){
     await ctx.updateWorldInfoList();if(seq!==loadSeq||!same(sc,scope(context())))return;
     const names=ctx.getWorldInfoNames(),name=config(ctx).books[sc.avatar];
     const sel=$('book');sel.replaceChildren(new Option('Создать новый при сохранении',''));
-    for(const n of names.filter(n=>/^Nocturne\s*[-—]/i.test(n)||n===name))sel.add(new Option(n,n));
+    const used=new Set(Object.entries(config(ctx).books).filter(([avatar])=>avatar!==sc.avatar).map(([,book])=>book));
+    const base='Nocturne - '+sc.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,45)+' Memory';
+    for(const n of names.filter(n=>n===name||(!used.has(n)&&(n===base||n.startsWith(base+' (')))))sel.add(new Option(n,n));
     sel.value=name||'';
     if(name&&!names.includes(name))throw Error('Лорбук не найден. Выбери существующий или новый.');
     const data=name?await readBook(ctx,name):{entries:{}};
@@ -186,19 +191,26 @@ export function initMemory(){
   <small>Один платный запрос к активной модели. Сохранение только по подтверждению.</small>
   <p data-nm="status" role="status">Готово к анализу.</p>
   <div data-nm="drafts"></div>
-  <button type="button" class="menu_button" data-nm="save" disabled>Сохранить выбранные воспоминания</button>
+  <button type="button" class="menu_button" data-nm="save" disabled>Сохранить выбранные воспоминания</button><button type="button" class="menu_button" data-nm="discard" disabled>Отменить черновик</button>
   <details><summary>Восстановить предыдущий результат без API</summary><textarea data-nm="result" class="text_pole" rows="5" placeholder="Вставь JSON предыдущего анализа"></textarea><button type="button" class="menu_button" data-nm="import">Загрузить в предпросмотр</button></details>
   <details><summary>Промпт анализатора</summary><textarea data-nm="prompt" class="text_pole" rows="8"></textarea><button type="button" class="menu_button" data-nm="reset">Сбросить промпт</button></details>
   <small>Автоматический режим пока отключён.</small>`;
   const dlg=document.createElement('dialog');dlg.id='nocturne-dashboard';
   dlg.innerHTML='<header><b><i class="fa-solid fa-moon"></i> Nocturne Suite</b><button type="button" class="menu_button" data-close aria-label="Закрыть">✕</button></header><div class="noc-dashboard-body"></div>';
-  dlg.querySelector('.noc-dashboard-body').append(panel);document.body.append(dlg);
+  const body=dlg.querySelector('.noc-dashboard-body');body.append(panel);document.body.append(dlg);
   dlg.querySelector('[data-close]').onclick=()=>dlg.close();
   const open=()=>{if(!dlg.open)dlg.showModal();refresh();loadArchive();};
-  const launch=document.createElement('button');launch.type='button';launch.className='menu_button';launch.textContent='Открыть Nocturne · Память';launch.onclick=open;parent.append(launch);
+  const timePanel=document.getElementById('nocturne-suite-settings');
+  const launch=document.createElement('button');launch.type='button';launch.className='menu_button';launch.textContent='Открыть Nocturne Suite';launch.onclick=open;timePanel.before(launch);
+  const nav=document.createElement('nav');nav.className='noc-dashboard-nav';
+  const memTab=button('Память',()=>selectTab('memory')),timeTab=button('Время',()=>selectTab('time'));
+  nav.append(memTab,timeTab);body.before(nav);
+  body.append(timePanel);
+  function selectTab(tab){panel.hidden=tab!=='memory';timePanel.hidden=tab!=='time';memTab.setAttribute('aria-pressed',String(tab==='memory'));timeTab.setAttribute('aria-pressed',String(tab==='time'));}
+  selectTab('memory');
   const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.innerHTML='<div class="list-group-item flex-container flexGap5 interactable extensionsMenuExtensionButton" tabindex="0" role="button"><i class="fa-solid fa-moon"></i> Nocturne Suite</div>';item.addEventListener('click',()=>{open();});item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
-  $('reload').onclick=loadArchive;$('search').oninput=renderArchive;
+  $('reload').onclick=loadArchive;$('search').oninput=renderArchive;$('discard').onclick=()=>{discard();status('Черновик отменён.');refresh();};
   $('book').onchange=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;const name=$('book').value;if(name)config(ctx).books[sc.avatar]=name;else delete config(ctx).books[sc.avatar];ctx.saveSettingsDebounced();await loadArchive();};
   $('import').onclick=()=>{try{const ctx=context(),sc=scope(ctx);if(!sc||busy)return;const rows=collectMessages(ctx.chat||[],50);const records=validateResult($('result').value,rows);pending={scope:sc,rows,book:config(ctx).books[sc.avatar]};showDrafts(records);status('Загружено '+records.length+' записей без API.');refresh();}catch(e){status('Ошибка импорта: '+e.message);}};
   $('prompt').value=config(context()).prompt;
