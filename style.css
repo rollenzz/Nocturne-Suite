@@ -390,3 +390,6 @@ body.noc-ios-active #form_sheld.isExecutingCommandsFromChatInput #send_but{width
 /* Remove the old external swipe clearance now that controls live inside bubbles. */
 #chat.noc-ios .mes[is_user="false"].last_mes:not([is_system="true"]):not(.smallSysMes),
 body.swipeAllMessages #chat.noc-ios .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes){padding-bottom:5px!important}
+
+body.noc-ios-active #form_sheld{background:var(--noc-composer-background,#141416)!important}
+body.noc-ios-active #send_but{background:var(--noc-composer-user,#551616)!important}
