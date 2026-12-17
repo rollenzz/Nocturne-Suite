@@ -63,8 +63,10 @@ export async function lookupMusic(link,deadline=Date.now()+6500){
  // Exact URL can link to multiple editions. Never invent a choice between different recordings.
  let item=chooseCandidate(items);
  if(item&&!item.artist){
-  const detail=await mbGet(item.kind+'/'+item.id,{inc:'artist-credits'},deadline);
-  if(detail?.id===item.id&&safe(detail.title))item={...item,title:safe(detail.title),artist:artistCredit(detail)};
+  try{
+   const detail=await mbGet(item.kind+'/'+item.id,{inc:'artist-credits'},deadline);
+   if(detail?.id===item.id&&safe(detail.title))item={...item,title:safe(detail.title),artist:artistCredit(detail)};
+  }catch{} // A verified title is still useful if the artist lookup times out.
  }
  const value=item?{url:link.url,type:link.type,title:item.title,artist:item.artist,source:'MusicBrainz',mbid:item.id}:null;
  if(cache.size>=100)cache.delete(cache.keys().next().value);
