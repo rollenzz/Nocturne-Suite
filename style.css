@@ -484,3 +484,7 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 #nocturne-dashboard .noc-music-settings code{display:block;padding:9px;overflow-wrap:anywhere;background:#19191c;border-radius:9px;font-size:12px}
 #nocturne-dashboard .noc-music-settings button{width:100%!important;margin:5px 0!important}
 #nocturne-dashboard .noc-music-settings small{display:block;margin:7px 0}
+
+/* Theme stylesheet presence check. */
+#chat{--noc-theme-loaded:1}
+#nocturne-dashboard button[data-theme-reapply]{width:100%!important;margin:6px 0!important}
