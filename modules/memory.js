@@ -1,3 +1,4 @@
+import {mountCalendar,refreshCalendar} from './calendar.js';
 import {DEFAULT_PROMPT,QUALITY_RULES,OUTPUT_RULES,collectMessages,validateResult,normalize,packRecords,filterRecords,snapshotEntry,canUpdate,makeCursor,nextBatch,fingerprint} from './memory-core.js';
 const KEY='nocturne_suite';
 const context=()=>globalThis.SillyTavern.getContext();
@@ -269,16 +270,18 @@ export function initMemory(){
   dlg.innerHTML='<header><b><i class="fa-solid fa-moon"></i> Nocturne Suite</b><button type="button" class="menu_button" data-close aria-label="Закрыть">✕</button></header><div class="noc-dashboard-body"></div>';
   const body=dlg.querySelector('.noc-dashboard-body');body.append(panel);document.body.append(dlg);
   dlg.querySelector('[data-close]').onclick=()=>dlg.close();
-  const open=()=>{if(!dlg.open)dlg.showModal();refresh();loadArchive();};
+  const open=()=>{if(!dlg.open)dlg.showModal();refresh();loadArchive();refreshCalendar();};
   const timePanel=document.getElementById('nocturne-suite-settings');
   const launch=document.createElement('button');launch.type='button';launch.className='menu_button';launch.textContent='Открыть Nocturne Suite';launch.onclick=open;timePanel.before(launch);
   const nav=document.createElement('nav');nav.className='noc-dashboard-nav';
   const memTab=button('Память',()=>selectTab('memory')),timeTab=button('Время',()=>selectTab('time'));
-  nav.append(memTab,timeTab);body.before(nav);
+  const calTab=button('Календарь',()=>selectTab('calendar'));
+  nav.append(memTab,timeTab,calTab);body.before(nav);
   body.append(timePanel);
-  function selectTab(tab){panel.hidden=tab!=='memory';timePanel.hidden=tab!=='time';memTab.setAttribute('aria-pressed',String(tab==='memory'));timeTab.setAttribute('aria-pressed',String(tab==='time'));}
+  const calPanel=mountCalendar(body);
+  function selectTab(tab){panel.hidden=tab!=='memory';timePanel.hidden=tab!=='time';calPanel.hidden=tab!=='calendar';memTab.setAttribute('aria-pressed',String(tab==='memory'));timeTab.setAttribute('aria-pressed',String(tab==='time'));calTab.setAttribute('aria-pressed',String(tab==='calendar'));if(tab==='calendar')refreshCalendar();}
   selectTab('memory');
-  const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable extensionsMenuExtensionButton';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<i class="fa-solid fa-moon"></i><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);};
+  const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<div class="fa-solid fa-moon extensionsMenuExtensionButton" aria-hidden="true"></div><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
   $('auto').onchange=()=>{const ctx=context(),sc=scope(ctx);if(!sc)return;config(ctx).auto[sc.avatar]=$('auto').checked;ctx.saveSettingsDebounced();refresh();if(isAuto(ctx,sc))scheduleAuto();};
   $('cursor-reset').onclick=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;if(!confirm('Пропустить все текущие необработанные сообщения? Существующие воспоминания останутся.'))return;try{const all=allRows(ctx);await advance({scope:sc,progress:makeCursor(all,all.length)});status('Новая точка отсчёта установлена.');}catch(e){status('Ошибка: '+e.message);}refresh();};
