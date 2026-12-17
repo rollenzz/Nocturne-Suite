@@ -113,9 +113,8 @@ async function persist(ctx,name,data,expected){
   // Use native save (cache and event), then independent server readback and editor refresh.
   await ctx.saveWorldInfo(name,data,true);
   const saved=await verifiedRead(ctx,name);
-  if(!saved?.entries||!expected.every(e=>saved.entries[String(e.uid)]?.content===e.content))throw Error('Сервер не подтвердил запись. Черновики сохранены в окне.');
-  await ctx.updateWorldInfoList();
-  ctx.reloadWorldInfoEditor?.(name,true);
+  if(!saved?.entries||!expected.every(e=>{const actual=saved.entries[String(e.uid)];return actual&&actual.content===e.content&&actual.comment===e.comment&&JSON.stringify(actual.key)===JSON.stringify(e.key)&&Boolean(actual.disable)===Boolean(e.disable);}))throw Error('Сервер не подтвердил запись. Черновики сохранены в окне.');
+  try{await ctx.updateWorldInfoList();ctx.reloadWorldInfoEditor?.(name,true);}catch(e){console.warn('[Nocturne] World Info editor refresh failed after verified write',e);}
   return saved;
 }
 const labels={personal:'Персональная',event:'Событийная',relationship:'Отношения',current:'Актуальная'};
