@@ -1,0 +1,11 @@
+{
+  "display_name": "Nocturne Suite",
+  "loading_order": 90,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "author": "Nocturne",
+  "version": "0.1.0",
+  "auto_update": false,
+  "generate_interceptor": "nocturneSuiteGenerationInterceptor"
+}
