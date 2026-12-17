@@ -1,3 +1,4 @@
+import {suiteActive,scopeRevision} from './scope.js';
 import {CATALOG,tag,splitMarkers,buildStickerPrompt,stickerPolicy,imageKind,matchFile} from './sticker-core.js';
 import {readStickerZip} from './sticker-zip.js';
 const KEY='nocturne_suite_stickers';
@@ -6,7 +7,7 @@ const ctx=()=>globalThis.SillyTavern.getContext();
 const avatar=c=>!c.groupId&&c.characterId!=null?c.characters?.[c.characterId]?.avatar:null;
 const active=c=>{
  const id=avatar(c),s=c.extensionSettings?.nocturne_suite;
- return !!id&&c.mainApi==='openai'&&(s?.time?.characters?.includes(id)||s?.stickers?.enabled?.[id]===true);
+ return suiteActive(c)&&!!id&&c.mainApi==='openai'&&(s?.time?.characters?.includes(id)||s?.stickers?.enabled?.[id]===true);
 };
 const catalog=new Map(CATALOG.map(x=>[x.id,x]));
 const urls=new Map(),ids=()=>new Set(urls.keys());
@@ -36,10 +37,10 @@ function loadPack(retry=false){
 export function clearStickers(c=ctx()){if(c.extensionPrompts)delete c.extensionPrompts[KEY];}
 export async function applyStickers(c,type,history){
  clearStickers(c);if(!active(c)||!['normal','regenerate','swipe','continue'].includes(type||'normal'))return;
- const id=avatar(c),chatId=c.chatId??c.getCurrentChatId?.();
+ const id=avatar(c),chatId=c.chatId??c.getCurrentChatId?.(),rev=scopeRevision();
  if(!await loadPack())return;
  const live=ctx();
- if(avatar(live)!==id||(live.chatId??live.getCurrentChatId?.())!==chatId||!active(live))return;
+ if(scopeRevision()!==rev||avatar(live)!==id||(live.chatId??live.getCurrentChatId?.())!==chatId||!active(live))return;
  const prompt=buildStickerPrompt(ids(),stickerPolicy(Array.isArray(history)?history:live.chat||[]));if(prompt)live.setExtensionPrompt(KEY,prompt,1,0,false,0);
 }
 const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
@@ -92,7 +93,7 @@ function renderPicker(){
   const b=make('button',null,'noc-sticker-preview');b.type='button';b.title=x.meaning;b.setAttribute('aria-label',x.name);b.append(image(x.id));b.onclick=()=>insert(x.id);grid.append(b);
  }
 }
-export function refreshStickers(){if(launcher)launcher.hidden=!active(ctx());if(picker?.open)renderPicker();queueRender();}
+export function refreshStickers(){if(launcher)launcher.hidden=!active(ctx());if(picker?.open){if(!active(ctx()))picker.close();else renderPicker();}queueRender();}
 function mountComposer(){
  const input=document.querySelector('#send_textarea');if(!input)return;
  launcher=document.getElementById('noc-sticker-launcher');
@@ -110,7 +111,7 @@ function mountComposer(){
 function observeChat(){const chat=document.querySelector('#chat');if(chat===observedChat)return;observer?.disconnect();observedChat=chat;if(chat){observer=new MutationObserver(queueRender);observer.observe(chat,{childList:true,subtree:true,characterData:true});}}
 export function mountStickers(){
  mountComposer();observeChat();
- if(!initialized){initialized=true;const c=ctx();
+ if(!initialized){initialized=true;const c=ctx();window.addEventListener('nocturne:scope-changed',()=>{refreshStickers();if(active(ctx()))void loadPack();});
   for(const name of ['CHAT_CHANGED','MAIN_API_CHANGED','APP_READY'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],()=>{mountComposer();observeChat();refreshStickers();if(active(ctx()))void loadPack();});
   for(const name of ['CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],queueRender);
  }
