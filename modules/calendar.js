@@ -1,4 +1,4 @@
-import {localDate,dayNumber,cycleInfo,validatePeriod,validTime,dueEvents,calendarContext,monthCells,WEEKDAYS,validateRoutine,activeRoutines} from './calendar-core.js';
+import {localDate,dayNumber,cycleInfo,validatePeriod,validTime,dueEvents,calendarContext,monthCells,WEEKDAYS,validateRoutine,activeRoutines,upcomingEvents} from './calendar-core.js';
 const KEY='nocturne_suite_calendar';
 const ctx=()=>globalThis.SillyTavern.getContext();
 const avatar=c=>!c.groupId&&c.characterId!=null?c.characters?.[c.characterId]?.avatar:null;
@@ -38,6 +38,7 @@ function render(){
  $('selected').textContent=new Date(selected+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'});
  $('share-events').checked=!!share.events;$('share-cycle').checked=!!share.cycle;
  $('share-events').disabled=!id;$('share-cycle').disabled=!id;
+ $('event-context-status').textContent=!id?'Выбери личный чат.':!share.events?'Передача событий выключена для этой карточки.':'В контекст попадёт событий: '+upcomingEvents(d.events,today).length+' (сегодня и следующие 7 дней).';
  $('share-routine').checked=!!share.routine;$('share-routine').disabled=!id;renderRoutine();
  $('scope').textContent=id?'Передача текущей карточке: '+(c.characters?.[c.characterId]?.name||id):'Выбери личный чат для передачи контекста.';
  const cycle=cycleInfo(d.periods,today,d.defaultLength);
@@ -154,7 +155,7 @@ export function mountCalendar(parent){
  <div class="noc-cal-fields"><label>Начало<input type="date" class="text_pole" data-ncal="pstart"></label><label>Окончание<input type="date" class="text_pole" data-ncal="pend"></label></div>
  <div class="noc-card-actions"><button type="button" class="menu_button" data-ncal="psave">Сохранить период</button><button type="button" class="menu_button" data-ncal="pcancel">Очистить</button></div>
  <details><summary>История цикла</summary><div data-ncal="periods"></div></details>
- <hr><h3>Передача контекста</h3><label class="checkbox_label"><input type="checkbox" data-ncal="share-events"> События сегодня и завтра</label><label class="checkbox_label"><input type="checkbox" data-ncal="share-cycle"> Данные менструального цикла</label><label class="checkbox_label"><input type="checkbox" data-ncal="share-routine"> Текущее Евино расписание</label>
+ <hr><h3>Передача контекста</h3><label class="checkbox_label"><input type="checkbox" data-ncal="share-events"> События сегодня и на 7 дней вперёд</label><small data-ncal="event-context-status"></small><label class="checkbox_label"><input type="checkbox" data-ncal="share-cycle"> Данные менструального цикла</label><label class="checkbox_label"><input type="checkbox" data-ncal="share-routine"> Текущее Евино расписание</label>
  <small>По умолчанию выключено для каждой карточки. Включённые данные передаются в обычном запросе активному API. Хранятся в настройках ST на твоём сервере; в GitHub не отправляются.</small>
  <p role="status" data-ncal="status"></p>`;
  parent.append(root);resetEvent();resetPeriod();
