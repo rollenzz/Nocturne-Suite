@@ -1,3 +1,4 @@
+import {suiteActive} from './scope.js';
 import {localDate,dayNumber,cycleInfo,validatePeriod,validTime,dueEvents,calendarContext,monthCells,WEEKDAYS,validateRoutine,activeRoutines,upcomingEvents} from './calendar-core.js';
 const KEY='nocturne_suite_calendar';
 const ctx=()=>globalThis.SillyTavern.getContext();
@@ -16,7 +17,7 @@ function save(){ctx().saveSettingsDebounced();}
 export function clearCalendar(c=ctx()){if(c.extensionPrompts)delete c.extensionPrompts[KEY];}
 export function applyCalendar(c,type){
  clearCalendar(c);
- if(c.mainApi!=='openai'||!avatar(c)||!['normal','regenerate','swipe'].includes(type||'normal'))return;
+ if(!suiteActive(c)||c.mainApi!=='openai'||!avatar(c)||!['normal','regenerate','swipe'].includes(type||'normal'))return;
  const share=sharing(c);if(!share.events&&!share.cycle&&!share.routine)return;
  const now=new Date();const text=calendarContext(data(c),share,localDate(now),now);
  if(text)c.setExtensionPrompt(KEY,text,1,0,false,0);
@@ -122,6 +123,7 @@ function savePeriod(){
  }catch(e){message(e.message);}
 }
 function checkReminders(){
+ if(!suiteActive(ctx()))return;
  const d=data(),due=dueEvents(d.events);if(!due.length)return;
  // Generic notification to avoid exposing private event titles in overlays.
  if(globalThis.toastr?.info){globalThis.toastr.info('Открой календарь Nocturne: ожидают напоминания ('+due.length+').','Nocturne');for(const e of due)e.notified=true;save();}
