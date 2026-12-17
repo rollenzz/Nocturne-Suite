@@ -1,142 +1,137 @@
 // Names from https://loveanddeepspace.wiki.gg/wiki/Phone/Animated_Emojis
-// Russian descriptions are provisional readings of the names, not verified animations.
+// Meanings based on frames of the 24 supplied original GIFs.
 export const CATALOG = [
   {
     "id": "exclaim",
     "name": "!",
-    "meaning": "удивление, внезапная реакция"
+    "meaning": "резкое удивление, широко раскрытые глаза, внезапно обратил внимание"
   },
   {
     "id": "question",
     "name": "?",
-    "meaning": "вопрос, недоумение"
+    "meaning": "вопрос, любопытство или недоумение"
   },
   {
     "id": "amazing",
     "name": "Amazing",
-    "meaning": "восхищение"
+    "meaning": "одобрение с суховатой усмешкой, большой палец вверх: «ну ты даёшь»"
   },
   {
     "id": "angy",
     "name": "Angy",
-    "meaning": "шуточное возмущение"
+    "meaning": "ворон в огне со скрещёнными крыльями, сильное или шуточно преувеличенное возмущение"
   },
   {
     "id": "annoyed",
     "name": "Annoyed",
-    "meaning": "недовольство, раздражение"
+    "meaning": "ворон отворачивается и косится, раздражение или демонстративная обида"
   },
   {
     "id": "boring",
     "name": "Boring",
-    "meaning": "скука"
+    "meaning": "подпирает щёку, скучает, теряет интерес"
   },
   {
     "id": "comfy",
     "name": "Comfy",
-    "meaning": "уют, спокойствие"
+    "meaning": "feelin good, расслабленное довольство и комфорт"
   },
   {
     "id": "coming",
     "name": "Coming",
-    "meaning": "отклик, готовность продолжить разговор; не обещание физического прибытия"
+    "meaning": "here i am, появляется в луче прожектора; «вот и я» в чате"
   },
   {
     "id": "cuddle",
     "name": "Cuddle",
-    "meaning": "нежность, виртуальное объятие"
+    "meaning": "белая птичка обнимает ворона, сердечки; нежность, виртуальные объятия"
   },
   {
     "id": "dont_wanna",
     "name": "Don't Wanna",
-    "meaning": "нежелание, шутливый отказ"
-  },
-  {
-    "id": "feather_bloom",
-    "name": "Feather Bloom",
-    "meaning": "цветы, нежность"
+    "meaning": "отворачивается, скрестив крылья; упрямое «не хочу»"
   },
   {
     "id": "for_you",
     "name": "For You",
-    "meaning": "виртуальный знак внимания"
+    "meaning": "протягивает красные розы, романтический виртуальный знак внимания"
   },
   {
     "id": "gimme_everything",
     "name": "Gimme Everything",
-    "meaning": "игривое желание получить всё"
+    "meaning": "mine now, сияет от удовольствия; шутливое «теперь моё»"
   },
   {
     "id": "good_night",
     "name": "Good Night",
-    "meaning": "пожелание спокойной ночи"
+    "meaning": "спит под одеялом в гнезде; спокойной ночи"
   },
   {
     "id": "graceful",
     "name": "Graceful",
-    "meaning": "изящество, самодовольная элегантность"
+    "meaning": "в шляпе с бокалом, изящный тост, ироничная элегантность"
   },
   {
     "id": "happy",
     "name": "Happy",
-    "meaning": "радость"
+    "meaning": "довольно покачивается с нотками, тихая радость"
   },
   {
     "id": "indifferent",
     "name": "Indifferent",
-    "meaning": "безразличие, нарочитое равнодушие"
+    "meaning": "скрещивает крылья, надпись NO—, холодноватый отказ или невпечатлённость"
   },
   {
     "id": "no",
     "name": "No",
-    "meaning": "отказ, несогласие"
+    "meaning": "поднимает табличку с красным крестом, категорическое «нет»"
   },
   {
     "id": "not_looking",
     "name": "Not Looking",
-    "meaning": "демонстративно отворачивается"
+    "meaning": "закрывает лицо крылом, не хочет смотреть, смущение или неловкость"
   },
   {
     "id": "pondering",
     "name": "Pondering",
-    "meaning": "размышление"
+    "meaning": "крыло у клюва, думает, сомневается"
   },
   {
     "id": "proud",
     "name": "Proud",
-    "meaning": "гордость"
+    "meaning": "сидит на троне в короне, гордость и самодовольство"
   },
   {
     "id": "speechless",
     "name": "Speechless",
-    "meaning": "нет слов"
+    "meaning": "три точки, дрожащий силуэт, молчаливое ошеломление"
   },
   {
     "id": "sure",
     "name": "Sure",
-    "meaning": "согласие"
+    "meaning": "сцепляет крылья на столе, сияет, уверенное согласие"
   },
   {
     "id": "that_it",
     "name": "That It?",
-    "meaning": "скепсис, «и это всё?»"
+    "meaning": "капля пота, скепсис или разочарованное «и всё?»"
   },
   {
     "id": "u_doing_what_now",
     "name": "U Doing What Now",
-    "meaning": "удивлённый вопрос о происходящем"
+    "meaning": "пристально смотрит через стекло, подозрительное любопытство, «ты что там делаешь?»"
   }
 ];
 export const MARKER = /\[STICKER:([a-z0-9_]{1,40})\]/g;
 export const tag=id=>'[STICKER:'+id+']';
 export function filenameKey(name){
  const stem=String(name).replace(/\.(gif|webp|png)$/i,'').replace(/^file:/i,'').replace(/^grumpy[\s_:-]*crow[\s_:-]*/i,'').trim().toLowerCase();
- if(stem==='!')return 'exclaim';if(stem==='?')return 'question';
+ if(stem==='!')return 'exclaim';if(stem==='?'||/^_?\s*question$/.test(stem))return 'question';
  return stem.replace(/['’]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
 }
 export function matchFile(name){const key=filenameKey(name);return CATALOG.find(x=>filenameKey(x.name)===key||x.id===key)?.id??null;}
 export function splitMarkers(text,available){
- const pieces=[];let last=0;
+ text=String(text);const pieces=[];let last=0;
  for(const m of String(text).matchAll(MARKER)){
   if(!available.has(m[1]))continue;
   if(m.index>last)pieces.push({text:text.slice(last,m.index)});
@@ -148,7 +143,7 @@ export function splitMarkers(text,available){
 export function buildStickerPrompt(available){
  const items=CATALOG.filter(x=>available.has(x.id));
  if(!items.length)return '';
- return '[NOCTURNE STICKERS — служебный справочник]\n'+items.map(x=>tag(x.id)+' — '+x.meaning).join('\n')+'\nМаркеры обозначают виртуальные стикеры в переписке, а не реальные действия. Используй один подходящий стикер только если это естественно; можно вместо текста или отдельной строкой. Не повторяй автоматически стикер собеседницы. Не придумывай новые идентификаторы, не пиши HTML или ссылки. Обычный текст без стикеров всегда допустим.\n[/NOCTURNE STICKERS]';
+ return '[NOCTURNE STICKERS — служебный справочник]\n'+items.map(x=>tag(x.id)+' — '+x.meaning).join('\n')+'\nМаркеры обозначают виртуальные стикеры в переписке, а не реальные действия. Используй один подходящий стикер только если это естественно; можно вместо текста или отдельной строкой. Не повторяй автоматически стикер собеседницы. Виртуальные розы, объятия и другие изображения не означают, что ты совершил действие в физическом мире. Не придумывай новые идентификаторы, не пиши HTML или ссылки. Обычный текст без стикеров всегда допустим.\n[/NOCTURNE STICKERS]';
 }
 export function imageKind(bytes){
  const s=(a,b)=>String.fromCharCode(...bytes.slice(a,b));
