@@ -124,3 +124,7 @@
 #noc-sticker-picker [hidden]{display:none!important}
 #noc-sticker-picker header button.menu_button{width:38px!important;min-width:38px!important;padding:0!important}
 #noc-sticker-launcher{min-width:30px;min-height:40px;touch-action:manipulation}
+
+/* Stickers are separate last lines, not inline glyphs. */
+#chat .mes_text>.noc-sticker-render{display:flex!important;clear:both;width:fit-content;max-width:100%;margin:6px 0 2px;vertical-align:initial}
+#chat .mes[is_user="true"] .mes_text>.noc-sticker-render{margin-left:0}
