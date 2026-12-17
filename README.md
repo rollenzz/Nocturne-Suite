@@ -46,3 +46,6 @@
 
 ## 0.4.0-alpha.4 — fix missing sticker pack
 The repository already contains `Grumpy_Crow_.zip`, so Nocturne now reads that exact local archive instead of expecting `grumpy-crow.json`. No extra file or manual import is needed. Native browser DecompressionStream extracts GIFs in memory, checks file sizes and CRC32, and creates local object URLs. The original archive's Git blob matches the user's supplied archive; all 24 extracted GIFs were compared byte-for-byte against the earlier JSON pack in Node 22. Browser/Tavern integration has not yet been tested. Requires a modern browser supporting deflate-raw decompression.
+
+## 0.4.0-alpha.5 — follow-up and sticker layout
+For a card bound in Time Awareness, a normal generation when the latest real message belongs to the character receives a hidden instruction to send a distinct follow-up, without repeating the prior turn. No changes to stored history and no additional API calls. Leave Send if empty blank and disable Send to Continue to generate a new message rather than extend the previous one. Sticker markers are appended at the end of the composer; rendering moves recognized stickers after all text, regardless of model formatting. Existing messages are not rewritten. Logic checks passed; browser and model behavior need live verification. Theme prototype remains separate custom CSS.
