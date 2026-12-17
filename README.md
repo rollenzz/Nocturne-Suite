@@ -73,3 +73,6 @@ Calendar now includes «Евино расписание», editable weekly time 
 
 ## 0.5.0-alpha.7 — rare sticker reactions
 Text is the default. The sticker prompt examines the effective generation history, including swipes, and asks for text only when any of the previous four character messages contains a sticker. During this cooldown the full marker catalog is omitted, but meanings of recent user stickers remain available. Direct requests for stickers override the cooldown. Ordinary emoji are discouraged as habitual decoration. This is a prompt-level policy, not a hard output filter; chat history and manual stickers are unchanged. Five sticker tests (50 assertions) passed in an isolated JS harness; live model compliance is not verified.
+
+## 0.5.0-alpha.8 — upcoming calendar plans
+Authorized unfinished calendar events now cover today and the next seven days inclusive, up to 30 nearest events. The model receives explicit dates, weekdays, and days remaining; unspecified times remain null. The existing per-character event sharing switch is retained, with a count of eligible events displayed below it. Private, completed, and past events remain excluded. Seven calendar tests (42 assertions) passed in an isolated JS harness. Live model response is unverified. No additional API requests or history changes.
