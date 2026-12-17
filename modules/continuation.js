@@ -1,8 +1,14 @@
 // Empty Send and regeneration of its reply share a virtual user turn.
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
-export const REQUEST='[Действие интерфейса: ещё одно сообщение] Нового текста от собеседницы нет. Твоя предыдущая реплика уже отправлена. Напиши следующую самостоятельную реплику, продолжая беседу. Не повторяй предыдущий ответ или приветствие. Не выдумывай её реакцию. Выведи только новое сообщение.';
-export const SWIPE_REQUEST='[Действие интерфейса: другой вариант следующего сообщения] Последнее видимое сообщение персонажа в переданной истории уже отправлено и остаётся в разговоре. Пользователь просит альтернативный вариант НОВОЙ реплики после него, без нового входящего текста. Продолжи беседу новой мыслью или уместным вопросом. Не переписывай и не повторяй последнюю видимую реплику. Не выдумывай ответ собеседницы. Выведи только одно новое сообщение, без вариантов и рассуждений.';
+// A fresh conversational move, not a second answer to the last real user message.
+export const REQUEST='[Действие интерфейса: новый ход беседы без входящего текста] Предыдущий ответ уже закончен и отправлен. Считай его тему закрытой на этот ход. Не отвечай снова на последнее настоящее сообщение собеседницы, даже другими словами. Начни новую маленькую тему: например, спроси, как у неё дела, как прошёл день, или поделись новой мыслью от лица персонажа. Выбери один естественный ход. Не повторяй комплимент, шутку, смысл или стикер последней реплики. Не выдумывай её ответ. Напиши только одно новое сообщение, без пояснений.';
+export const SWIPE_REQUEST='[Действие интерфейса: новый вариант следующего хода] Последняя реплика персонажа в истории уже отправлена и не подлежит замене. Её тема закрыта на этот ход. Не отвечай повторно на последнее реальное сообщение собеседницы и не перефразируй предыдущую реплику. Сделай самостоятельный новый ход: спроси, как у неё дела, или начни другую небольшую тему. Не повторяй смысл или стикер предыдущего сообщения. Не выдумывай её реакцию. Только одна новая реплика.';
+const directions=['Поинтересуйся её самочувствием или тем, как прошёл день, если это ещё не обсуждали.','Начни другую лёгкую тему, не связанную с предыдущей шуткой или комплиментом.','Поделись новой небольшой мыслью или наблюдением от лица персонажа, без выдуманных реальных действий.'];
+export function swipeRequest(index){
+ if(!Number.isInteger(index)||index<0)return SWIPE_REQUEST;
+ return SWIPE_REQUEST+' Направление этого варианта: '+directions[index%directions.length];
+}
 let job=null,diagnostic='Пустая отправка ещё не проверялась.';
 function scope(ctx){
  const card=!ctx.groupId&&ctx.characterId!=null?ctx.characters?.[ctx.characterId]:null;
@@ -32,7 +38,7 @@ export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
   // Consecutive assistant rows identify an empty-send follow-up, including older chats.
   if(!isCharacter(last)||!isCharacter(ctx.chat.at(-2)))return false;
  }else return false;
- job={id,mode,length:ctx.chat.length,last,previous:mode==='swipe'?ctx.chat.at(-2):last,armed:false,applied:false,request:mode==='swipe'?SWIPE_REQUEST:REQUEST};
+ job={id,mode,length:ctx.chat.length,last,previous:mode==='swipe'?ctx.chat.at(-2):last,armed:false,applied:false,request:mode==='swipe'?swipeRequest(last.swipe_id):REQUEST};
  diagnostic=(mode==='swipe'?'Свайп продолжения':'Пустая отправка')+': обнаружен. Ожидаю сборку запроса.';
  return true;
 }
