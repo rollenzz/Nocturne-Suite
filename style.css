@@ -21,3 +21,30 @@
 #nocturne-dashboard .noc-memory-card>div{white-space:pre-wrap;margin:6px 0}
 #nocturne-dashboard details{margin:12px 0}
 @media(max-width:600px){#nocturne-dashboard{width:calc(100vw - 8px);height:calc(100dvh - 12px);border-radius:10px}#nocturne-dashboard .noc-dashboard-body{padding:10px 12px 20px}}
+
+/* Override ST's compact icon/menu button geometry inside this dialog only. */
+#nocturne-dashboard button.menu_button{
+  box-sizing:border-box!important;display:inline-flex!important;align-items:center!important;
+  justify-content:center!important;width:auto!important;min-width:0!important;max-width:100%!important;
+  height:auto!important;min-height:40px!important;max-height:none!important;
+  flex:0 1 auto!important;white-space:normal!important;word-break:normal!important;
+  overflow-wrap:normal!important;writing-mode:horizontal-tb!important;
+  line-height:1.35!important;margin:0!important;padding:8px 12px!important;text-align:center!important;
+}
+#nocturne-dashboard header button.menu_button{flex:0 0 40px!important;width:40px!important;padding:0!important}
+#nocturne-dashboard .noc-dashboard-nav button.menu_button{flex:1 1 0!important;width:0!important}
+#nocturne-dashboard .noc-memory-card{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0}
+#nocturne-dashboard .noc-memory-card>div:not(.noc-card-actions){margin:0}
+#nocturne-dashboard .noc-card-actions{
+  display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;
+  justify-content:flex-start!important;gap:6px;margin:6px 0 0!important;width:100%;min-width:0;
+}
+#nocturne-dashboard .noc-card-actions button.menu_button{
+  flex:0 0 auto!important;width:auto!important;min-width:44px!important;min-height:40px!important;
+  white-space:nowrap!important;font-size:.9em;gap:5px;
+}
+#nocturne-dashboard button[data-nm="reload"],#nocturne-dashboard button[data-nm="analyze"],
+#nocturne-dashboard button[data-nm="save"],#nocturne-dashboard button[data-nm="discard"],
+#nocturne-dashboard button[data-nm="import"],#nocturne-dashboard button[data-nm="reset"],
+#nocturne-dashboard button[data-noc="check"]{width:100%!important;margin:5px 0!important}
+#nocturne-dashboard .noc-dashboard-body{min-width:0;overflow-x:hidden}
