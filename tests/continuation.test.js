@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {beginContinuation,applyContinuation,finalizeContinuation,verifyContinuation,clearContinuation,continuationPrompt,REQUEST,SWIPE_REQUEST,swipeRequest,followupDiagnostic} from '../modules/continuation.js';
+import {setChatAllowed} from '../modules/scope.js';
 import {buildStickerPrompt} from '../modules/sticker-core.js';
 const user={is_user:true,mes:'hello'},bot={is_user:false,mes:'hello'};
-const context=()=>({chat:[user,bot],chatId:'one',mainApi:'openai',characterId:0,characters:[{avatar:'s.png'}],extensionSettings:{nocturne_suite:{time:{characters:['s.png']}}},extensionPrompts:{other:1}});
+const context=()=>{const c={saveSettingsDebounced(){},chat:[user,bot],chatId:'one',mainApi:'openai',characterId:0,characters:[{avatar:'s.png'}],extensionSettings:{nocturne_suite:{time:{characters:['s.png']}}},extensionPrompts:{other:1}};setChatAllowed(c,true);return c;};
 test('normal empty send appends exactly one final user-role message without changing history',()=>{
  const ctx=context(),history=JSON.stringify(ctx.chat);
  assert.equal(beginContinuation(ctx,'normal',{},false,''),true);
