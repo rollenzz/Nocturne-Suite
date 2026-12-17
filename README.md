@@ -49,3 +49,6 @@ The repository already contains `Grumpy_Crow_.zip`, so Nocturne now reads that e
 
 ## 0.4.0-alpha.5 — follow-up and sticker layout
 For a card bound in Time Awareness, a normal generation when the latest real message belongs to the character receives a hidden instruction to send a distinct follow-up, without repeating the prior turn. No changes to stored history and no additional API calls. Leave Send if empty blank and disable Send to Continue to generate a new message rather than extend the previous one. Sticker markers are appended at the end of the composer; rendering moves recognized stickers after all text, regardless of model formatting. Existing messages are not rewritten. Logic checks passed; browser and model behavior need live verification. Theme prototype remains separate custom CSS.
+
+## 0.4.0-alpha.6 — empty send follow-up
+For normal generation after a character message in a bound chat, add both a system instruction and an ephemeral user-role control request at depth zero (not a saved user message). Both are cleared before subsequent generation or on chat change. No extra API call. This addresses models that repeat the prior answer when a normal request has no fresh user turn. Native empty-send settings remain unchanged. Unit checks verify role and cleanup; actual model behavior needs testing.
