@@ -1,3 +1,4 @@
+import {armReasoningProbe,cancelReasoningProbe} from './modules/reasoning-probe.js';
 import {initTheme,refreshTheme} from './modules/theme.js';
 import {applyContinuation,clearContinuation,beginContinuation,finalizeContinuation,verifyContinuation,followupDiagnostic} from './modules/continuation.js';
 import {applyStickers,clearStickers} from './modules/stickers.js';
@@ -72,13 +73,13 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.5.0-alpha.8</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.5.0-alpha.9</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Time Awareness</h4><label class="checkbox_label"><input type="checkbox" data-noc="enabled"> Включить временной контекст</label>
     <div data-noc="character"></div><label class="checkbox_label"><input type="checkbox" data-noc="bind"> Использовать для текущей карточки (во всех её личных чатах)</label>
     <label class="checkbox_label"><input type="checkbox" data-noc="history"> Разметка смены дней и пауз от 3 часов</label>
     <small data-noc="status"></small><small data-noc="followup-status" role="status"></small><div><button type="button" class="menu_button" data-noc="check">Проверить контекст без API</button></div>
     <details><summary data-noc="preview-title">Диагностика</summary><pre data-noc="preview" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto">Нет активной инъекции.</pre></details>
-    <small>Отключи Local clock / Idle context в пресете. Данные берутся с устройства и из меток чата. Никаких дополнительных запросов к модели.</small></div></div>`;
+    <details data-noc="reasoning-probe"><summary>Диагностика DeepSeek</summary><small>Одноразово читает копию ответа текущего запроса Tavern. Не сохраняет и не отправляет данные дополнительно. Включай перед новым свайпом; streaming должен быть выключен.</small><button type="button" class="menu_button" data-noc="probe-start">Проверить следующий ответ DeepSeek</button><button type="button" class="menu_button" data-noc="probe-cancel">Очистить / отменить</button><pre data-noc="probe-result" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto">Нет проверки.</pre></details><small>Отключи Local clock / Idle context в пресете. Данные берутся с устройства и из меток чата. Никаких дополнительных запросов к модели.</small></div></div>`;
     parent.append(el);
     for(const k of ['enabled','history','bind']) el.querySelector(`[data-noc="${k}"]`).addEventListener('change',e=>{
         const ctx=context(),s=settings(ctx),c=character(ctx);
@@ -92,6 +93,13 @@ function mount() {
         updatePreview(active(ctx)?build(ctx,chat):null,'Предпросмотр (без API; не фактический запрос)');
         el.querySelector('details').open=true;
     });
+    const report=t=>{el.querySelector('[data-noc="probe-result"]').textContent=t;};
+    el.querySelector('[data-noc="probe-start"]').onclick=()=>{
+        const c=context(),id=character(c)?.avatar,chatId=c.chatId??c.getCurrentChatId?.();
+        if(!id){report('Открой личный чат.');return;}
+        armReasoningProbe(report,()=>{const live=context();return character(live)?.avatar===id&&(live.chatId??live.getCurrentChatId?.())===chatId;});
+    };
+    el.querySelector('[data-noc="probe-cancel"]').onclick=()=>{cancelReasoningProbe();report('Нет проверки.');};
     refreshPanel();
 }
 function init(){
@@ -102,11 +110,11 @@ function init(){
     on('CHAT_COMPLETION_SETTINGS_READY',data=>{verifyContinuation(context(),data);updateFollowupStatus();});
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
     on('GENERATION_STOPPED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());});
-    on('CHAT_CHANGED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());refreshPanel();updatePreview(null,'Диагностика');});
+    on('CHAT_CHANGED',()=>{cancelReasoningProbe();const p=document.querySelector('[data-noc="probe-result"]');if(p)p.textContent='Нет проверки.';clearTime();clearCalendar();clearStickers();clearContinuation(context());refreshPanel();updatePreview(null,'Диагностика');});
     on('MAIN_API_CHANGED',()=>{clearTime();clearCalendar();clearStickers();clearContinuation(context());refreshPanel();});
     on('APP_READY',()=>{mount();refreshPanel();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.5.0-alpha.8 loaded');
+    console.info('[Nocturne] Suite 0.5.0-alpha.9 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
