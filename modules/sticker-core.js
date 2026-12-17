@@ -140,10 +140,29 @@ export function splitMarkers(text,available){
  if(last<text.length)pieces.push({text:text.slice(last)});
  return pieces;
 }
-export function buildStickerPrompt(available){
+// Use the actual generation history (the target of a swipe is already excluded).
+export function stickerPolicy(history=[]){
+ const turns=history.filter(m=>m&&!m.is_system&&typeof m.is_user==='boolean');
+ const last=turns.at(-1),text=last?.is_user?String(last.mes||'').replace(MARKER,''):'';
+ const explicit=/(?:отправь|пришли|скинь|покажи|кинь|пошли|дай|можно|хочу|давай|ответь|send|show)\s+(?:[\p{L}\p{N}]+\s+){0,4}(?:стикер\p{L}*|sticker\b)|(?:стикер\p{L}*|sticker)\s+(?:пожалуйста|please)/iu.test(text)
+ &&!/(?:не\s+(?:надо\s+|нужно\s+)?(?:отправляй|присылай|скидывай|отправь|пришли)|без\s+стикер|don't send|no stickers)/iu.test(text);
+ const recent=turns.filter(m=>!m.is_user).slice(-4);
+ const cooldown=!explicit&&recent.some(m=>[...String(m.mes||'').matchAll(MARKER)].length>0);
+ const incoming=new Set(turns.slice(-12).filter(m=>m.is_user).flatMap(m=>[...String(m.mes||'').matchAll(MARKER)].map(x=>x[1])));
+ return {explicit,cooldown,incoming};
+}
+export function buildStickerPrompt(available,policy={}){
  const items=CATALOG.filter(x=>available.has(x.id));
  if(!items.length)return '';
- return '[NOCTURNE STICKERS — служебный справочник]\n'+items.map(x=>tag(x.id)+' — '+x.meaning).join('\n')+'\nМаркеры обозначают виртуальные стикеры в переписке, а не реальные действия. Используй стикер только когда он естественно дополняет реакцию, не в каждом ответе. Если есть текст, сначала напиши весь текст, затем с новой строки один маркер стикера. После маркера не пиши ничего. Никогда не вставляй маркер внутрь предложения. Можно ответить одним стикером без текста. Не повторяй автоматически стикер собеседницы. Виртуальные розы, объятия и другие изображения не означают, что ты совершил действие в физическом мире. Не придумывай новые идентификаторы, не пиши HTML или ссылки. Обычный текст без стикеров всегда допустим.\n[/NOCTURNE STICKERS]';
+ const {explicit=false,cooldown=false,incoming=new Set()}=policy;
+ const base='[NOCTURNE STICKERS — служебные правила]\n';
+ const end='\n[/NOCTURNE STICKERS]';
+ const emoji='Обычный текст — основной формат. Не добавляй обычные эмодзи или текстовые смайлы по привычке; только если это действительно уместно или прямо запрошено.';
+ if(cooldown){
+  const meanings=items.filter(x=>incoming.has(x.id)).map(x=>x.id+' — '+x.meaning).join('; ');
+  return base+'Недавно ты уже отправлял стикер. В этой реплике отвечай только текстом, без новых стикеров и их маркеров. Не копируй маркеры из истории. '+emoji+(meanings?' Значения недавних входящих стикеров (только для понимания): '+meanings+'.':'')+end;
+ }
+ return base+(explicit?'Собеседница прямо попросила стикер: выбери один подходящий.':'По умолчанию отвечай только текстом. Стикеры — редкое исключение, не украшение каждой реплики. Ориентир: не чаще одного на пять своих сообщений. Используй лишь при особом эмоциональном акценте, не ставь стикер к обычному приветствию, вопросу, комплименту или фразе из вежливости. Не отвечай автоматически стикером на стикер. При сомнении — без стикера.')+' '+emoji+'\nДопустимые маркеры и значения (справочник, не список обязательных действий):\n'+items.map(x=>tag(x.id)+' — '+x.meaning).join('\n')+'\nМаркеры обозначают виртуальные стикеры, а не реальные действия. Если есть текст, сначала напиши весь текст, затем с новой строки один маркер стикера. После маркера не пиши ничего. Никогда не вставляй маркер внутрь предложения. Можно ответить одним стикером без текста. Не придумывай новые идентификаторы, не пиши HTML или ссылки.'+end;
 }
 export function imageKind(bytes){
  const s=(a,b)=>String.fromCharCode(...bytes.slice(a,b));
