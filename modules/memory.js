@@ -1,3 +1,4 @@
+import {suiteActive,scopeRevision,chatIdentity,chatAllowed,globallyEnabled,setChatAllowed,setGlobalEnabled} from './scope.js';
 import {mountTheme,refreshTheme} from './theme.js';
 import {mountStickers} from './stickers.js';
 import {mountCalendar,refreshCalendar} from './calendar.js';
@@ -19,8 +20,8 @@ function config(ctx) {
   if(s.prompt.includes('обновления существующих записей в этой версии не выполняются.'))s.prompt=s.prompt.replace('обновления существующих записей в этой версии не выполняются.','явно подтверждённые изменения можно предложить как update по UID.');
   return s;
 }
-function scope(ctx){const c=char(ctx);const id=ctx.chatId??ctx.getCurrentChatId?.()??c?.chat;if(!c?.avatar||id==null||id===''||ctx.mainApi!=='openai')return null;return {avatar:c.avatar,chatId:String(id),name:c.name||'Character'};}
-const same=(a,b)=>a&&b&&a.avatar===b.avatar&&a.chatId===b.chatId;
+function scope(ctx){if(!suiteActive(ctx))return null;const c=char(ctx);const id=ctx.chatId??ctx.getCurrentChatId?.()??c?.chat;if(!c?.avatar||id==null||id===''||ctx.mainApi!=='openai')return null;return {avatar:c.avatar,chatId:String(id),name:c.name||'Character',revision:scopeRevision()};}
+const same=(a,b)=>a&&b&&a.avatar===b.avatar&&a.chatId===b.chatId&&a.revision===b.revision;
 const $=k=>panel.querySelector('[data-nm="'+k+'"]');
 const status=t=>{if(panel)$('status').textContent=t;};
 const allRows=ctx=>collectMessages(ctx.chat||[],Infinity);
@@ -41,7 +42,7 @@ function discard(){pending=null;$('result').value='';$('drafts').replaceChildren
 function refresh(){
   if(!panel)return;
   const ctx=context(), sc=scope(ctx);
-  $('scope').textContent=sc?'Карточка: '+sc.name+' · '+(config(ctx).books[sc.avatar]||'лорбук будет создан при сохранении'):'Открой личный чат с Chat Completion.';
+  $('scope').textContent=sc?'Карточка: '+sc.name+' · '+(config(ctx).books[sc.avatar]||'лорбук будет создан при сохранении'):'Nocturne выключен для этого чата или нет Chat Completion.';
   const currentBatch=sc?batchState(ctx):null;
   const count=currentBatch?.rows.length??0;
   const hasUser=!!currentBatch?.rows.some(r=>r.role==='user');
@@ -270,9 +271,14 @@ export function initMemory(){
   <small>Автоанализ работает только в открытом личном чате. Ошибка останавливает автоматический режим; ручные правки защищены.</small>`;
   const dlg=document.createElement('dialog');dlg.id='nocturne-dashboard';
   dlg.innerHTML='<header><b><i class="fa-solid fa-moon"></i> Nocturne Suite</b><button type="button" class="menu_button" data-close aria-label="Закрыть">✕</button></header><div class="noc-dashboard-body"></div>';
+  const scopeBar=document.createElement('div');scopeBar.className='noc-scope-bar';scopeBar.innerHTML='<label class="checkbox_label"><span>Включить Nocturne в этом чате</span><input type="checkbox" data-noc-chat></label><label class="checkbox_label"><span>Общий выключатель</span><input type="checkbox" data-noc-global></label><small data-noc-scope-state></small>';dlg.querySelector('header').after(scopeBar);
+  const localSwitch=scopeBar.querySelector('[data-noc-chat]'),globalSwitch=scopeBar.querySelector('[data-noc-global]');
+  function refreshScopeUI(){const c=context();localSwitch.checked=chatAllowed(c);localSwitch.disabled=!chatIdentity(c);globalSwitch.checked=globallyEnabled(c);scopeBar.querySelector('[data-noc-scope-state]').textContent=suiteActive(c)?'Активен только в разрешённых чатах.':'Пауза: память и контекст не передаются.';const label=document.querySelector('#nocturne-wand span');if(label)label.textContent='Nocturne Suite · '+(suiteActive(c)?'вкл':'выкл');}
+  function changed(){window.dispatchEvent(new Event('nocturne:scope-changed'));refreshScopeUI();}
+  localSwitch.onchange=()=>{setChatAllowed(context(),localSwitch.checked);changed();};globalSwitch.onchange=()=>{setGlobalEnabled(context(),globalSwitch.checked);changed();};
   const body=dlg.querySelector('.noc-dashboard-body');body.append(panel);document.body.append(dlg);
   dlg.querySelector('[data-close]').onclick=()=>dlg.close();
-  const open=()=>{if(!dlg.open)dlg.showModal();refresh();loadArchive();refreshCalendar();refreshTheme();};
+  const open=()=>{if(!dlg.open)dlg.showModal();refreshScopeUI();refresh();loadArchive();refreshCalendar();refreshTheme();};
   const timePanel=document.getElementById('nocturne-suite-settings');
   const launch=document.createElement('button');launch.type='button';launch.className='menu_button';launch.textContent='Открыть Nocturne Suite';launch.onclick=open;timePanel.before(launch);
   const nav=document.createElement('nav');nav.className='noc-dashboard-nav';
@@ -284,7 +290,7 @@ export function initMemory(){
   const calPanel=mountCalendar(body),themePanel=mountTheme(body);mountStickers();
   function selectTab(tab){for(const [key,view,btn] of [['memory',panel,memTab],['time',timePanel,timeTab],['calendar',calPanel,calTab],['theme',themePanel,themeTab]]){view.hidden=tab!==key;btn.setAttribute('aria-pressed',String(tab===key));}if(tab==='calendar')refreshCalendar();if(tab==='theme')refreshTheme();}
   selectTab('memory');
-  const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<div class="fa-solid fa-moon extensionsMenuExtensionButton" aria-hidden="true"></div><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);};
+  const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<div class="fa-solid fa-moon extensionsMenuExtensionButton" aria-hidden="true"></div><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);refreshScopeUI();};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
   $('auto').onchange=()=>{const ctx=context(),sc=scope(ctx);if(!sc)return;config(ctx).auto[sc.avatar]=$('auto').checked;ctx.saveSettingsDebounced();refresh();if(isAuto(ctx,sc))scheduleAuto();};
   $('cursor-reset').onclick=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;if(!confirm('Пропустить все текущие необработанные сообщения? Существующие воспоминания останутся.'))return;try{const all=allRows(ctx);await advance({scope:sc,progress:makeCursor(all,all.length)});status('Новая точка отсчёта установлена.');}catch(e){status('Ошибка: '+e.message);}refresh();};
@@ -296,7 +302,8 @@ export function initMemory(){
   $('reset').addEventListener('click',()=>{const ctx=context();config(ctx).prompt=DEFAULT_PROMPT;$('prompt').value=DEFAULT_PROMPT;ctx.saveSettingsDebounced();});
   $('analyze').addEventListener('click',()=>analyze(false));$('save').addEventListener('click',save);
   const ctx=context(),on=(key,fn)=>{if(ctx.eventTypes[key])ctx.eventSource.on(ctx.eventTypes[key],fn);};
-  on('CHAT_CHANGED',()=>{clearTimeout(autoTimer);autoTimer=null;discard();savedEntries=[];renderArchive();status('Чат изменился.');refresh();if(dlg.open)loadArchive();scheduleAuto();});
+  window.addEventListener('nocturne:scope-changed',()=>{clearTimeout(autoTimer);autoTimer=null;loadSeq++;discard();savedEntries=[];renderArchive();status(suiteActive(context())?'Nocturne включён.':'Nocturne приостановлен.');refresh();refreshScopeUI();if(dlg.open&&suiteActive(context()))loadArchive();});
+  on('CHAT_CHANGED',()=>{refreshScopeUI();clearTimeout(autoTimer);autoTimer=null;discard();savedEntries=[];renderArchive();status('Чат изменился.');refresh();if(dlg.open)loadArchive();scheduleAuto();});
   on('MAIN_API_CHANGED',()=>{clearTimeout(autoTimer);autoTimer=null;discard();refresh();});
   // Read ST's live state rather than latching GENERATION_STARTED (also emitted on dry runs).
   const deferRefresh=()=>{refresh();setTimeout(refresh,100);};
@@ -304,5 +311,5 @@ export function initMemory(){
   if(document.body)new MutationObserver(refresh).observe(document.body,{attributes:true,attributeFilter:['data-generating']});
   on('GENERATION_ENDED',scheduleAuto);on('CHARACTER_MESSAGE_RENDERED',scheduleAuto);
   panel.addEventListener('pointerenter',refresh);
-  refresh();
+  refreshScopeUI();refresh();
 }
