@@ -488,3 +488,8 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 /* Theme stylesheet presence check. */
 #chat{--noc-theme-loaded:1}
 #nocturne-dashboard button[data-theme-reapply]{width:100%!important;margin:6px 0!important}
+
+/* Explicit chat scope and global pause: compact, always visible above tabs. */
+#nocturne-dashboard .noc-scope-bar{flex-shrink:0;display:flex;flex-direction:column;gap:5px;padding:0 16px 8px}
+#nocturne-dashboard .noc-scope-bar .checkbox_label{display:flex!important;justify-content:space-between!important;align-items:center!important;gap:8px;margin:0!important;padding:7px 12px!important;background:#29292d;border-radius:12px;font-size:13px;min-height:32px;box-sizing:border-box}
+#nocturne-dashboard .noc-scope-bar small{font-size:11px;color:#aaa;padding:0 4px}
