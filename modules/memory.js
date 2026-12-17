@@ -30,7 +30,8 @@ async function advance(job){
   validateScope(job.scope);const ctx=context(),rows=allRows(ctx);
   if(fingerprint(rows.slice(0,job.progress.count))!==job.progress.hash)throw Error('История изменилась; курсор не обновлён.');
   if(!ctx.chatMetadata||typeof ctx.saveMetadata!=='function')throw Error('Недоступно сохранение метаданных чата.');
-  ctx.chatMetadata[META]=job.progress;await ctx.saveMetadata();
+  const metadata=ctx.chatMetadata,previous=metadata[META];metadata[META]=job.progress;
+  try{await ctx.saveMetadata();}catch(e){if(previous===undefined)delete metadata[META];else metadata[META]=previous;throw e;}
 }
 function pauseAuto(sc,error){const ctx=context();if(same(sc,scope(ctx))){config(ctx).auto[sc.avatar]=false;ctx.saveSettingsDebounced();status('Автопамять остановлена: '+error+'. Включи её снова после проверки.');}}
 function discard(){pending=null;$('result').value='';$('drafts').replaceChildren();$('save').disabled=true;}
@@ -38,17 +39,18 @@ function refresh(){
   if(!panel)return;
   const ctx=context(), sc=scope(ctx);
   $('scope').textContent=sc?'Карточка: '+sc.name+' · '+(config(ctx).books[sc.avatar]||'лорбук будет создан при сохранении'):'Открой личный чат с Chat Completion.';
-  const count=collectMessages(ctx.chat||[],50).length;
-  const hasUser=collectMessages(ctx.chat||[],50).some(r=>r.role==='user');
-  const reason=busy?'Выполняется операция памяти.':generating()?'Идёт генерация ответа.':!sc?'Нет активного личного чата Chat Completion.':!hasUser?'Напиши хотя бы одно сообщение.':'Доступно сообщений: '+count+' из 50. Минимум — одно сообщение пользователя.';
+  const currentBatch=sc?batchState(ctx):null;
+  const count=currentBatch?.rows.length??0;
+  const hasUser=!!currentBatch?.rows.some(r=>r.role==='user');
+  const reason=busy?'Выполняется операция памяти.':generating()?'Идёт генерация ответа.':!sc?'Нет активного личного чата Chat Completion.':!hasUser?(currentBatch?.changed?'Изменена история: нужна новая точка отсчёта.':'Нет новых пользовательских сообщений.'):'Доступно сообщений: '+count+' из 50. Минимум — одно сообщение пользователя.';
   $('availability').textContent=reason;
-  $('analyze').disabled=busy||generating()||!sc||!hasUser;
+  $('analyze').disabled=busy||generating()||!sc||!hasUser||!!pending;
   $('save').disabled=busy||generating()||!pending||!same(pending.scope,sc);
   $('book').disabled=busy||!sc||!!pending;
-  $('import').disabled=busy||!sc;
+  $('import').disabled=busy||!sc||!!pending;
   $('discard').disabled=busy||!pending;
   $('reload').disabled=busy||!sc;
-  const state=sc?batchState(ctx):null;
+  const state=currentBatch;
   $('auto').checked=isAuto(ctx,sc);$('auto').disabled=busy||!sc;
   $('cursor-reset').disabled=busy||!sc||!!pending;
   $('progress').textContent=!state?'Нет активного чата.':state.changed?'История обработанных сообщений изменилась. Автоанализ приостановлен; установи новую точку отсчёта.':'Новых сообщений: '+state.remaining+' · до автоанализа: '+Math.max(0,50-state.remaining)+'.';
@@ -78,7 +80,8 @@ async function analyze(automatic=false){
   let job;
   try{job=makeJob(ctx,sc,!automatic);}catch(e){if(automatic)pauseAuto(sc,e.message);else status(e.message);refresh();return;}
   if(automatic&&(!isAuto(ctx,sc)||job.rows.length<50))return;
-  if(!job.rows.some(r=>r.role==='user')){status('Нет новых пользовательских сообщений для анализа.');return;}
+  if(!job.rows.some(r=>r.role==='user')){status('Нет новых пользовательских сообщений для анализа.');if(automatic)pauseAuto(sc,'в очередном пакете нет сообщений пользователя');return;}
+  if(!automatic&&pending){status('Сначала сохрани или отмени предыдущий черновик.');return;}
   if(!automatic)discard();
   busy=true;refresh();status((automatic?'Автоматический анализ ':'Анализ ')+job.rows.length+' новых сообщений текущей моделью…');
   try{
@@ -279,7 +282,7 @@ export function initMemory(){
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
   $('auto').onchange=()=>{const ctx=context(),sc=scope(ctx);if(!sc)return;config(ctx).auto[sc.avatar]=$('auto').checked;ctx.saveSettingsDebounced();refresh();if(isAuto(ctx,sc))scheduleAuto();};
   $('cursor-reset').onclick=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;if(!confirm('Пропустить все текущие необработанные сообщения? Существующие воспоминания останутся.'))return;try{const all=allRows(ctx);await advance({scope:sc,progress:makeCursor(all,all.length)});status('Новая точка отсчёта установлена.');}catch(e){status('Ошибка: '+e.message);}refresh();};
-  $('reload').onclick=loadArchive;$('search').oninput=renderArchive;$('discard').onclick=()=>{discard();status('Черновик отменён.');refresh();};
+  $('reload').onclick=loadArchive;$('search').oninput=renderArchive;$('discard').onclick=()=>{discard();status('Черновик отменён; сообщения остались необработанными.');refresh();};
   $('book').onchange=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;const name=$('book').value;if(name)config(ctx).books[sc.avatar]=name;else delete config(ctx).books[sc.avatar];ctx.saveSettingsDebounced();await loadArchive();};
   $('import').onclick=()=>{try{const ctx=context(),sc=scope(ctx);if(!sc||busy)return;const rows=collectMessages(ctx.chat||[],50);const records=validateResult($('result').value,rows);if(records.some(m=>m.uid!==undefined))throw Error('Импорт обновлений не поддерживается.');pending={scope:sc,rows,book:config(ctx).books[sc.avatar]};showDrafts(records);status('Загружено '+records.length+' записей без API.');refresh();}catch(e){status('Ошибка импорта: '+e.message);}};
   $('prompt').value=config(context()).prompt;
