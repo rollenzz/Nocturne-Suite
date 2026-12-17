@@ -1,3 +1,4 @@
+import {suiteActive} from './scope.js';
 // Empty Send and regeneration of its reply share a virtual user turn.
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
@@ -13,7 +14,7 @@ export function swipeRequest(index){
 let job=null,diagnostic='Пустая отправка ещё не проверялась.';
 function scope(ctx){
  const card=!ctx.groupId&&ctx.characterId!=null?ctx.characters?.[ctx.characterId]:null;
- if(!card?.avatar||ctx.mainApi!=='openai'||!ctx.extensionSettings?.nocturne_suite?.time?.characters?.includes(card.avatar))return null;
+ if(!suiteActive(ctx)||!card?.avatar||ctx.mainApi!=='openai'||!ctx.extensionSettings?.nocturne_suite?.time?.characters?.includes(card.avatar))return null;
  return card.avatar+'|'+String(ctx.chatId??ctx.getCurrentChatId?.()??'');
 }
 function lastMessage(history){return Array.isArray(history)?history.at(-1):null;}
