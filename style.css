@@ -386,3 +386,7 @@ body.noc-ios-active #form_sheld.isExecutingCommandsFromChatInput #send_but{width
  body.noc-ios-active #send_textarea{padding:9px 10px!important}
 }
 @media(prefers-reduced-motion:reduce){#chat.noc-ios .mes.noc-arriving .mes_text{animation:none!important}}
+
+/* Remove the old external swipe clearance now that controls live inside bubbles. */
+#chat.noc-ios .mes[is_user="false"].last_mes:not([is_system="true"]):not(.smallSysMes),
+body.swipeAllMessages #chat.noc-ios .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes){padding-bottom:5px!important}
