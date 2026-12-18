@@ -85,13 +85,13 @@ test('ordinary swipes, initial greeting and changed context are excluded',()=>{
 
 test('follow-ups preserve emotional continuity while avoiding paraphrase',()=>{
  for(const prompt of [REQUEST,SWIPE_REQUEST]){
-  assert.match(prompt,/сохрани этот тон и развей тот же момент/);
-  assert.match(prompt,/Не перескакивай на случайную бытовую историю/);
-  assert.match(prompt,/если тема естественно исчерпана/);
-  assert.match(prompt,/Не перефразируй уже отправленный ответ/);
-  assert.match(prompt,/не вынуждай её отвечать или оставаться в чате/);
-  assert.match(prompt,/Не превращай нежность в совет или прощание/);
+  assert.match(prompt,/Сохрани настроение момента/);
+  assert.match(prompt,/Не отвечай повторно/);
+  assert.match(prompt,/Новые сведения и вопрос не обязательны/);
+  assert.match(prompt,/не требуй реакции/);
  }
+ assert.ok(REQUEST.startsWith('[NOCTURNE:FOLLOWUP]'));
+ assert.ok(SWIPE_REQUEST.startsWith('[NOCTURNE:RESWIPE]'));
  const ctx=context();ctx.chat.push({is_user:false,mes:'follow-up',swipe_id:2});
  assert.equal(beginContinuation(ctx,'swipe'),true);
  assert.equal(applyContinuation(ctx,'swipe',ctx.chat.slice(0,-1)),true);

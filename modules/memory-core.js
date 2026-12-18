@@ -54,3 +54,24 @@ export function nextBatch(rows,cursor,limit=50){
  if(!Number.isSafeInteger(n)||n<0||n>rows.length||(cursor&&cursor.hash!==fingerprint(rows.slice(0,n))))return {changed:true,rows:[],remaining:0};
  return {changed:false,rows:rows.slice(n,n+limit),remaining:rows.length-n,start:n};
 }
+
+
+// A reread never marks older, unseen rows as processed.
+export function memoryWindow(all,cursor,recent=0){
+ if(recent){
+  if(![10,25,50].includes(recent))throw Error('Выбери 10, 25 или 50 сообщений.');
+  return {rows:all.slice(-recent),progress:null};
+ }
+ const state=nextBatch(all,cursor);
+ if(state.changed)throw Error('Обработанная история изменилась. Можно разобрать последние сообщения вручную.');
+ return {rows:state.rows,progress:makeCursor(all,state.start+state.rows.length)};
+}
+export function parseReview(raw,rows){
+ if(typeof raw!=='string')throw Error('Модель не вернула текст.');
+ let data;
+ try{data=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));}
+ catch{throw Error('Модель вернула некорректный JSON. Ничего не сохранено.');}
+ if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Неверный формат разбора.');
+ const {summary,...operations}=data;
+ return {summary:typeof summary==='string'?summary.trim().slice(0,1800):'',records:validateResult(JSON.stringify(operations),rows)};
+}

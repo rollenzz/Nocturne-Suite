@@ -2,7 +2,7 @@ import {suiteActive,scopeRevision,chatIdentity,chatAllowed,globallyEnabled,setCh
 import {mountTheme,refreshTheme} from './theme.js';
 import {mountStickers} from './stickers.js';
 import {mountCalendar,refreshCalendar} from './calendar.js';
-import {DEFAULT_PROMPT,QUALITY_RULES,OUTPUT_RULES,collectMessages,validateResult,normalize,packRecords,filterRecords,snapshotEntry,canUpdate,makeCursor,nextBatch,fingerprint} from './memory-core.js';
+import {DEFAULT_PROMPT,QUALITY_RULES,OUTPUT_RULES,collectMessages,validateResult,normalize,packRecords,filterRecords,snapshotEntry,canUpdate,makeCursor,nextBatch,fingerprint,memoryWindow,parseReview} from './memory-core.js';
 const KEY='nocturne_suite';
 const context=()=>globalThis.SillyTavern.getContext();
 let busy=false, pending=null, panel=null, savedEntries=[];
@@ -16,7 +16,7 @@ function config(ctx) {
   root[KEY]??={};
   root[KEY].memory??={};
   const s=root[KEY].memory;
-  s.prompt??=DEFAULT_PROMPT; s.books??={}; s.auto??={}; s.blocked??={};
+  s.prompt??=DEFAULT_PROMPT; s.books??={}; s.auto??={}; s.pauses??={}; s.blocked??={};
   if(s.prompt.includes('обновления существующих записей в этой версии не выполняются.'))s.prompt=s.prompt.replace('обновления существующих записей в этой версии не выполняются.','явно подтверждённые изменения можно предложить как update по UID.');
   return s;
 }
@@ -37,8 +37,18 @@ async function advance(job){
   const metadata=ctx.chatMetadata,previous=metadata[META];metadata[META]=job.progress;
   try{await ctx.saveMetadata();}catch(e){if(previous===undefined)delete metadata[META];else metadata[META]=previous;throw e;}
 }
-function pauseAuto(sc,error){const ctx=context();if(same(sc,scope(ctx))){config(ctx).auto[sc.avatar]=false;ctx.saveSettingsDebounced();status('Автопамять остановлена: '+error+'. Включи её снова после проверки.');}}
-function discard(){pending=null;$('result').value='';$('drafts').replaceChildren();$('save').disabled=true;}
+function pauseAuto(sc,error){
+ const ctx=context();
+ if(!same(sc,scope(ctx)))return;
+ config(ctx).pauses[chatIdentity(ctx)]=true;
+ status('Ошибка автопамяти: '+String(error).slice(0,350));
+ ctx.saveSettingsDebounced();refresh();
+}
+function autoIssue(ctx,state){
+ if(state?.changed)return 'После обработки история изменилась (правка, удаление или свайп). Разбери последние сообщения вручную, затем выбери точку отсчёта.';
+ return config(ctx).pauses[chatIdentity(ctx)]?'Ошибка последнего анализа. Проверь подключение и ответ модели перед повтором.':'';
+}
+function discard(){pending=null;$('summary').textContent='';$('result').value='';$('drafts').replaceChildren();$('save').disabled=true;}
 function refresh(){
   if(!panel)return;
   const ctx=context(), sc=scope(ctx);
@@ -47,7 +57,17 @@ function refresh(){
   const count=currentBatch?.rows.length??0;
   const hasUser=!!currentBatch?.rows.some(r=>r.role==='user');
   const reason=busy?'Выполняется операция памяти.':generating()?'Идёт генерация ответа.':!sc?'Нет активного личного чата Chat Completion.':!hasUser?(currentBatch?.changed?'Изменена история: нужна новая точка отсчёта.':'Нет новых пользовательских сообщений.'):'Доступно сообщений: '+count+' из 50. Минимум — одно сообщение пользователя.';
-  $('availability').textContent=reason;
+  const recent=sc?collectMessages(ctx.chat||[],Number($('range').value)):[];
+  const eligible=recent.some(r=>r.role==='user');
+  const unavailable=busy||generating()||!sc||!!pending;
+  $('recent').disabled=unavailable||!eligible;
+  $('range').disabled=busy||!!pending;
+  $('recent-info').textContent=pending?'Сохрани или отмени черновик.':busy||generating()?reason:!sc?$('scope').textContent:!eligible?'В выбранном диапазоне нет твоих сообщений.':'Будет разобрано сообщений: '+recent.length+'. Один платный запрос к модели. Сохранение после проверки.';
+  $('availability').textContent=pending?'Ожидается проверка черновика.':reason;
+  const issue=sc?autoIssue(ctx,currentBatch):'';
+  $('pause').textContent=!sc?'':!isAuto(ctx,sc)?'Автопамять выключена.':issue?'Автопамять на паузе. '+issue:'Автопамять включена.';
+  $('retry').hidden=!sc||!isAuto(ctx,sc)||!issue||currentBatch.changed;
+  $('retry').disabled=unavailable;
   $('analyze').disabled=busy||generating()||!sc||!hasUser||!!pending;
   $('save').disabled=busy||generating()||!pending||!same(pending.scope,sc);
   $('book').disabled=busy||!sc||!!pending;
@@ -65,11 +85,9 @@ async function readBook(ctx,name){
   if(!data?.entries||typeof data.entries!=='object'||Array.isArray(data.entries))throw Error('Не удалось прочитать лорбук. Запись отменена.');
   return data;
 }
-function makeJob(ctx,sc,manual){
-  const all=allRows(ctx),state=batchState(ctx);
-  if(state.changed)throw Error('История изменилась. Установи новую точку отсчёта в настройках памяти.');
-  const rows=state.rows;
-  return {scope:sc,rows,book:config(ctx).books[sc.avatar],progress:makeCursor(all,state.start+rows.length),manual};
+function makeJob(ctx,sc,range){
+  const selection=memoryWindow(allRows(ctx),cursor(ctx),range);
+  return {scope:sc,...selection,book:config(ctx).books[sc.avatar],recent:!!range};
 }
 function assertJob(job){
   validateScope(job.scope);
@@ -78,16 +96,16 @@ function assertJob(job){
   const ids=new Map(all.map(r=>[r.id,r]));
   if(job.rows.some(r=>JSON.stringify(r)!==JSON.stringify(ids.get(r.id))))throw Error('Источники были изменены после анализа.');
 }
-async function analyze(automatic=false){
+async function analyze(automatic=false,range=0){
   if(busy||generating()||(automatic&&pending))return;
   const ctx=context(),sc=scope(ctx);if(!sc)return;
   let job;
-  try{job=makeJob(ctx,sc,!automatic);}catch(e){if(automatic)pauseAuto(sc,e.message);else status(e.message);refresh();return;}
+  try{job=makeJob(ctx,sc,range);}catch(e){if(automatic)pauseAuto(sc,e.message);else status(e.message);refresh();return;}
   if(automatic&&(!isAuto(ctx,sc)||job.rows.length<50))return;
   if(!job.rows.some(r=>r.role==='user')){status('Нет новых пользовательских сообщений для анализа.');if(automatic)pauseAuto(sc,'в очередном пакете нет сообщений пользователя');return;}
   if(!automatic&&pending){status('Сначала сохрани или отмени предыдущий черновик.');return;}
   if(!automatic)discard();
-  busy=true;refresh();status((automatic?'Автоматический анализ ':'Анализ ')+job.rows.length+' новых сообщений текущей моделью…');
+  busy=true;refresh();status((automatic?'Автоматический анализ ':'Анализ ')+job.rows.length+' сообщений текущей моделью…');
   try{
     const s=config(ctx),data=job.book?await readBook(ctx,job.book):{entries:{}};
     job.snapshots=Object.fromEntries(Object.entries(data.entries).map(([uid,e])=>[uid,snapshotEntry(e)]));
@@ -95,9 +113,14 @@ async function analyze(automatic=false){
     // Refuse huge unbounded inputs instead of silently dropping old memories.
     if(JSON.stringify(existing).length>180000)throw Error('Лорбук слишком большой для полного сравнения в этой сборке.');
     assertJob(job);
-    const raw=await ctx.generateRaw({systemPrompt:s.prompt+'\n\n'+QUALITY_RULES+'\n\n'+OUTPUT_RULES,prompt:JSON.stringify({messages:job.rows,existing_memories:existing}),responseLength:3000,trimNames:false,prefill:''});
+    const format=job.recent
+      ? OUTPUT_RULES+'\nВ этот же объект добавь поле "summary" со сводкой последних сообщений на русском (2–4 предложения), даже если оба массива пусты. В сводке используй только переданные сообщения, без секретов, платёжных данных и предположений. Не включай сводку в записи памяти.'
+      : OUTPUT_RULES;
+    const raw=await ctx.generateRaw({systemPrompt:s.prompt+'\n\n'+QUALITY_RULES+'\n\n'+format,prompt:JSON.stringify({messages:job.rows,existing_memories:existing}),responseLength:3000,trimNames:false,prefill:''});
     assertJob(job);
-    const records=filterRecords(validateResult(raw,job.rows),data.entries,blocked(ctx,sc));
+    const parsed=job.recent?parseReview(raw,job.rows):{records:validateResult(raw,job.rows)};
+    if(job.recent)$('summary').textContent=parsed.summary||'Модель пропустила сводку.';
+    const records=filterRecords(parsed.records,data.entries,blocked(ctx,sc));
     if(!records.length){await advance(job);status('Новых значимых воспоминаний нет. Обработано '+job.rows.length+' сообщений.');return;}
     if(automatic){
       const n=await commitRecords(job,records);
@@ -106,7 +129,7 @@ async function analyze(automatic=false){
     }else{
       pending=job;showDrafts(records);status('Найдено '+records.length+' операций. Проверь карточки и сохрани.');
     }
-  }catch(e){if(automatic)pauseAuto(sc,e?.message||String(e));else status('Ошибка: '+(e?.message||String(e)));}
+  }catch(e){if(automatic)pauseAuto(sc,e?.message||String(e));else if(same(sc,scope(context())))status('Ошибка: '+(e?.message||String(e)));}
   finally{busy=false;refresh();}
 }
 async function verifiedRead(ctx,name){
@@ -150,6 +173,7 @@ async function commitRecords(job,records){
     assertJob(job);await persist(ctx,name,next,added);
     config(ctx).books[job.scope.avatar]=name;job.book=name;ctx.saveSettingsDebounced();
   }
+  assertJob(job);
   if(added.length||job.book){await wi.charUpdateAddAuxWorld(job.scope.avatar,name);ctx.saveSettingsDebounced();}
   assertJob(job);return added.length;
 }
@@ -159,8 +183,8 @@ async function save(){
   try{
     const records=validateResult(JSON.stringify(packRecords(readDrafts())),job.rows);
     const n=records.length?await commitRecords(job,records):0;
-    await advance(job);discard();status('Сохранено или обновлено записей: '+n+'.');await loadArchive();
-  }catch(e){status('Ошибка: '+(e?.message||String(e)));}finally{busy=false;refresh();scheduleAuto();}
+    await advance(job);const summary=$('summary').textContent;discard();$('summary').textContent=summary;status('Сохранено или обновлено записей: '+n+'.');await loadArchive();
+  }catch(e){status('Ошибка: '+(e?.message||String(e)));}finally{busy=false;refresh();if(!job.recent)scheduleAuto();}
 }
 async function persist(ctx,name,data,expected){
   // Use native save (cache and event), then independent server readback and editor refresh.
@@ -245,7 +269,7 @@ function scheduleAuto(){
     if(!same(sc,scope(live))||!isAuto(live,sc)||pending||busy)return;
     if(generating()){if(++autoRetries<15)autoTimer=setTimeout(tick,500);return;}
     const state=batchState(live);
-    if(state.changed){pauseAuto(sc,'изменена обработанная история');refresh();return;}
+    if(autoIssue(live,state)){refresh();return;}
     if(state.remaining>=50)void analyze(true);
   };
   autoTimer=setTimeout(tick,1000);
@@ -254,18 +278,26 @@ export function initMemory(){
   const parent=document.querySelector('#nocturne-suite-settings .inline-drawer-content');if(!parent||document.getElementById('nocturne-memory-alpha'))return;
   panel=document.createElement('section');panel.id='nocturne-memory-alpha';
   panel.innerHTML=`<div class="noc-memory-top"><h3>Память</h3><small data-nm="scope"></small></div>
+  <details><summary>Лорбук и сохранённые воспоминания</summary>
   <label>Лорбук памяти <select data-nm="book" class="text_pole"></select></label>
   <button type="button" class="menu_button" data-nm="reload">Обновить список и записи</button>
   <p data-nm="archive-status"></p><input data-nm="search" class="text_pole" placeholder="Поиск воспоминаний">
-  <div data-nm="archive"></div>
-  <hr><h3>Новое запоминание</h3>
-  <label class="checkbox_label"><input type="checkbox" data-nm="auto"> Автопамять каждые 50 новых сообщений для этой карточки</label>
-  <small data-nm="progress"></small><button type="button" class="menu_button" data-nm="cursor-reset">Начать отсчёт с текущего момента</button>
-  <button type="button" class="menu_button" data-nm="analyze">Проанализировать до 50 новых сообщений</button><small data-nm="availability"></small>
-  <small>Один платный запрос к активной модели. Ручной режим — предпросмотр; автоматический — сохранение без подтверждения.</small>
+  <div data-nm="archive"></div></details>
+  <hr><h3>Разобрать переписку</h3>
+  <label>Последние сообщения <select class="text_pole" data-nm="range"><option>10</option><option>25</option><option selected>50</option></select></label>
+  <button type="button" class="menu_button" data-nm="recent">Сводка и воспоминания</button>
+  <small data-nm="recent-info"></small>
+  <small>Повторный разбор не меняет отсчёт автопамяти. Сводка видна только здесь.</small>
+  <p data-nm="summary" style="white-space:pre-wrap;overflow-wrap:anywhere" aria-live="polite"></p>
   <p data-nm="status" role="status">Готово к анализу.</p>
   <div data-nm="drafts"></div>
   <button type="button" class="menu_button" data-nm="save" disabled>Сохранить выбранные воспоминания</button><button type="button" class="menu_button" data-nm="discard" disabled>Отменить черновик</button>
+  <hr><h3>Очередь новых сообщений</h3>
+  <small role="status" data-nm="pause"></small><button type="button" class="menu_button" data-nm="retry" hidden>Повторить автопроверку</button>
+  <label class="checkbox_label"><input type="checkbox" data-nm="auto"> Автопамять · каждые 50 новых сообщений для этой карточки</label>
+  <small data-nm="progress"></small><button type="button" class="menu_button" data-nm="cursor-reset">Начать отсчёт с текущего момента</button>
+  <button type="button" class="menu_button" data-nm="analyze">Проанализировать до 50 новых сообщений</button><small data-nm="availability"></small>
+  <small>Один платный запрос к активной модели. Ручной режим — предпросмотр; автоматический — сохранение без подтверждения.</small>
   <details><summary>Восстановить предыдущий результат без API</summary><textarea data-nm="result" class="text_pole" rows="5" placeholder="Вставь JSON предыдущего анализа"></textarea><button type="button" class="menu_button" data-nm="import">Загрузить в предпросмотр</button></details>
   <details><summary>Промпт анализатора</summary><textarea data-nm="prompt" class="text_pole" rows="8"></textarea><button type="button" class="menu_button" data-nm="reset">Сбросить промпт</button></details>
   <small>Автоанализ работает только в открытом личном чате. Ошибка останавливает автоматический режим; ручные правки защищены.</small>`;
@@ -292,8 +324,11 @@ export function initMemory(){
   selectTab('memory');
   const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<div class="fa-solid fa-moon extensionsMenuExtensionButton" aria-hidden="true"></div><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);refreshScopeUI();};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
+  $('range').onchange=refresh;
+  $('recent').onclick=()=>analyze(false,Number($('range').value));
+  $('retry').onclick=()=>{const ctx=context();if(!scope(ctx)||busy||pending)return;delete config(ctx).pauses[chatIdentity(ctx)];ctx.saveSettingsDebounced();refresh();scheduleAuto();};
   $('auto').onchange=()=>{const ctx=context(),sc=scope(ctx);if(!sc)return;config(ctx).auto[sc.avatar]=$('auto').checked;ctx.saveSettingsDebounced();refresh();if(isAuto(ctx,sc))scheduleAuto();};
-  $('cursor-reset').onclick=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;if(!confirm('Пропустить все текущие необработанные сообщения? Существующие воспоминания останутся.'))return;try{const all=allRows(ctx);await advance({scope:sc,progress:makeCursor(all,all.length)});status('Новая точка отсчёта установлена.');}catch(e){status('Ошибка: '+e.message);}refresh();};
+  $('cursor-reset').onclick=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;if(!confirm('Начать отсчёт с конца переписки? Все текущие сообщения будут пропущены в очереди. Ручной разбор останется доступен. Существующие воспоминания сохранятся.'))return;try{const all=allRows(ctx);await advance({scope:sc,progress:makeCursor(all,all.length)});validateScope(sc);delete config(ctx).pauses[chatIdentity(ctx)];ctx.saveSettingsDebounced();status('Новая точка отсчёта установлена.');}catch(e){status('Ошибка: '+e.message);}refresh();};
   $('reload').onclick=loadArchive;$('search').oninput=renderArchive;$('discard').onclick=()=>{discard();status('Черновик отменён; сообщения остались необработанными.');refresh();};
   $('book').onchange=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;const name=$('book').value;if(name)config(ctx).books[sc.avatar]=name;else delete config(ctx).books[sc.avatar];ctx.saveSettingsDebounced();await loadArchive();};
   $('import').onclick=()=>{try{const ctx=context(),sc=scope(ctx);if(!sc||busy)return;const rows=collectMessages(ctx.chat||[],50);const records=validateResult($('result').value,rows);if(records.some(m=>m.uid!==undefined))throw Error('Импорт обновлений не поддерживается.');pending={scope:sc,rows,book:config(ctx).books[sc.avatar]};showDrafts(records);status('Загружено '+records.length+' записей без API.');refresh();}catch(e){status('Ошибка импорта: '+e.message);}};
@@ -307,7 +342,7 @@ export function initMemory(){
   on('MAIN_API_CHANGED',()=>{clearTimeout(autoTimer);autoTimer=null;discard();refresh();});
   // Read ST's live state rather than latching GENERATION_STARTED (also emitted on dry runs).
   const deferRefresh=()=>{refresh();setTimeout(refresh,100);};
-  for(const event of ['GENERATION_STARTED','GENERATION_AFTER_COMMANDS','GENERATION_ENDED','GENERATION_STOPPED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','CHARACTER_SELECTED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,deferRefresh);
+  for(const event of ['GENERATION_STARTED','GENERATION_AFTER_COMMANDS','GENERATION_ENDED','GENERATION_STOPPED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_SWIPED','MESSAGE_EDITED','CHARACTER_SELECTED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,deferRefresh);
   if(document.body)new MutationObserver(refresh).observe(document.body,{attributes:true,attributeFilter:['data-generating']});
   on('GENERATION_ENDED',scheduleAuto);on('CHARACTER_MESSAGE_RENDERED',scheduleAuto);
   panel.addEventListener('pointerenter',refresh);

@@ -44,7 +44,7 @@
   flex:0 0 auto!important;width:auto!important;min-width:44px!important;min-height:40px!important;
   white-space:nowrap!important;font-size:.9em;gap:5px;
 }
-#nocturne-dashboard button[data-nm="reload"],#nocturne-dashboard button[data-nm="analyze"],
+#nocturne-dashboard button[data-nm="reload"],#nocturne-dashboard button[data-nm="recent"],#nocturne-dashboard button[data-nm="retry"],#nocturne-dashboard button[data-nm="analyze"],
 #nocturne-dashboard button[data-nm="save"],#nocturne-dashboard button[data-nm="discard"],
 #nocturne-dashboard button[data-nm="import"],#nocturne-dashboard button[data-nm="reset"],
 #nocturne-dashboard button[data-noc="check"]{width:100%!important;margin:5px 0!important}
@@ -252,7 +252,7 @@ body.noc-ios-active #send_but{color:#dfb7ba!important}
 }
 #nocturne-dashboard button.menu_button:active,#noc-sticker-picker button.menu_button:active{background:#48484e!important}
 #nocturne-dashboard button.menu_button:disabled{opacity:.42!important}
-#nocturne-dashboard button[data-nm="analyze"],#nocturne-dashboard button[data-nm="save"],
+#nocturne-dashboard button[data-nm="recent"],#nocturne-dashboard button[data-nm="retry"],#nocturne-dashboard button[data-nm="analyze"],#nocturne-dashboard button[data-nm="save"],
 #nocturne-dashboard button[data-ncal="esave"],#nocturne-dashboard button[data-ncal="psave"]{background:#551616!important;color:#fff!important}
 #nocturne-dashboard .text_pole{
  border:0!important;border-radius:11px!important;background:#303035!important;color:#f5f5f7!important;
