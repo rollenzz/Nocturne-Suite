@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {beginContinuation,applyContinuation,finalizeContinuation,verifyContinuation,clearContinuation,continuationPrompt,REQUEST,SWIPE_REQUEST,swipeRequest,followupDiagnostic} from '../modules/continuation.js';
+import {beginContinuation,applyContinuation,finalizeContinuation,verifyContinuation,clearContinuation,continuationPrompt,REQUEST,SWIPE_REQUEST,followupDiagnostic} from '../modules/continuation.js';
 import {setChatAllowed} from '../modules/scope.js';
 import {buildStickerPrompt} from '../modules/sticker-core.js';
 const user={is_user:true,mes:'hello'},bot={is_user:false,mes:'hello'};
@@ -11,7 +11,7 @@ test('normal empty send appends exactly one final user-role message without chan
  assert.equal(applyContinuation(ctx,'normal',[...ctx.chat]),true);
  const data={prompt:[{role:'assistant',content:'hello'}]};
  assert.equal(finalizeContinuation(ctx,data),true);
- assert.deepEqual(data.prompt.at(-1),{role:'user',content:REQUEST});
+ assert.equal(data.prompt.at(-1).role,'user');assert.ok(data.prompt.at(-1).content.startsWith(REQUEST));
  assert.equal(finalizeContinuation(ctx,data),false);
  assert.equal(data.prompt.length,2);
  assert.equal(verifyContinuation(ctx,{messages:data.prompt}),true);
@@ -62,7 +62,7 @@ test('swiping a follow-up restores the hidden user turn without modifying chat',
  assert.equal(applyContinuation(ctx,'swipe',core),true);
  const data={prompt:[{role:'assistant',content:'hello'}]};
  assert.equal(finalizeContinuation(ctx,data),true);
- assert.deepEqual(data.prompt.at(-1),{role:'user',content:SWIPE_REQUEST});
+ assert.equal(data.prompt.at(-1).role,'user');assert.ok(data.prompt.at(-1).content.startsWith(SWIPE_REQUEST));
  assert.equal(finalizeContinuation(ctx,data),false);
  assert.equal(verifyContinuation(ctx,{messages:data.prompt}),true);
  assert.match(followupDiagnostic(),/Свайп продолжения: подтверждён/);
@@ -92,14 +92,47 @@ test('follow-ups preserve emotional continuity while avoiding paraphrase',()=>{
   assert.match(prompt,/не вынуждай её отвечать или оставаться в чате/);
   assert.match(prompt,/Не превращай нежность в совет или прощание/);
  }
- for(const i of [0,1,2,3])assert.match(swipeRequest(i),/сохрани этот тон/);
- assert.equal(swipeRequest(undefined),SWIPE_REQUEST);
- assert.equal(new Set([0,1,2].map(swipeRequest)).size,3);
  const ctx=context();ctx.chat.push({is_user:false,mes:'follow-up',swipe_id:2});
  assert.equal(beginContinuation(ctx,'swipe'),true);
  assert.equal(applyContinuation(ctx,'swipe',ctx.chat.slice(0,-1)),true);
  const data={prompt:[]};
  assert.equal(finalizeContinuation(ctx,data),true);
- assert.equal(data.prompt.at(-1).content,swipeRequest(2));
+ assert.ok(data.prompt.at(-1).content.includes('"Отклонённые черновики":["follow-up"]'));
  assert.equal(verifyContinuation(ctx,{messages:data.prompt}),true);
+});
+
+function simulate(ctx,mode){
+ const before=JSON.stringify(ctx.chat);
+ assert.ok(beginContinuation(ctx,mode));
+ const core=ctx.chat.filter(x=>!x.is_system);
+ if(mode==='swipe')core.pop();
+ assert.ok(applyContinuation(ctx,mode,core));
+ const data={prompt:[]};
+ assert.ok(finalizeContinuation(ctx,data));
+ assert.ok(verifyContinuation(ctx,{messages:data.prompt}));
+ assert.equal(JSON.stringify(ctx.chat),before);
+ return JSON.parse(data.prompt.at(-1).content.split('\n').find(x=>x.startsWith('{')));
+}
+test('empty send anchors the delivered replies and ignores their unused alternatives',()=>{
+ const ctx=context();
+ ctx.chat=[{is_user:true,mes:'Есть минутка?'},{is_user:false,mes:'Да',swipes:['Да','secret']},{is_user:false,mes:'Слушаю'}];
+ assert.deepEqual(simulate(ctx,'normal'),{'Уже отвечено':'Есть минутка?','Ты уже отправил':['Да','Слушаю']});
+});
+test('swipe candidates are distinct, bounded and isolated from the next chat',()=>{
+ const ctx=context();
+ const row={is_user:false,mes:'...',swipes:['a','b','c','d','e','f','f','<think>hidden</think>g'],swipe_id:8};
+ ctx.chat.push(row);
+ const first=simulate(ctx,'swipe');
+ assert.deepEqual(first['Отклонённые черновики'],['c','d','e','f','g']);
+ assert.deepEqual(first['Ты уже отправил'],['hello']);
+ assert.match(followupDiagnostic(),/черновиков: 5/);
+ row.swipe_id+=3;row.swipes.push('h','i','j');
+ assert.notDeepEqual(first,simulate(ctx,'swipe'));
+ const fresh=context();fresh.chatId='new';setChatAllowed(fresh,true);
+ assert.equal(simulate(fresh,'normal')['Отклонённые черновики'],undefined);
+});
+test('no previous user after greeting, no hidden chat rows or reasoning metadata',()=>{
+ const ctx=context();
+ ctx.chat=[{is_user:true,is_system:true,mes:'hidden'},{...bot,extra:{reasoning:'hidden'}}];
+ assert.deepEqual(simulate(ctx,'normal'),{'Уже отвечено':'','Ты уже отправил':['hello']});
 });
