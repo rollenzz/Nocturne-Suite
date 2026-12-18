@@ -32,6 +32,24 @@ export function newOnly(records,entries) {
 export function packRecords(records){return {create:records.filter(m=>m.uid===undefined),update:records.filter(m=>m.uid!==undefined)};}
 export function snapshotEntry(e){return JSON.stringify([e?.comment,e?.content,e?.key,e?.disable,e?.constant,e?.nocturne?.locked]);}
 export function canUpdate(e){return !!e?.nocturne&&!e.disable&&!e.nocturne.locked&&!e.constant;}
+// Disabled entries stay local for duplicate protection and never enter the model payload.
+export function analyzerMemories(entries){
+ return Object.values(entries).filter(e=>e&&!e.disable).map(e=>({
+  uid:e.uid,title:e.comment,content:e.content,keywords:e.key,locked:!canUpdate(e)
+ }));
+}
+export function draftChanged(original,draft){
+ return original.title!==draft.title||original.content!==draft.content||
+   JSON.stringify(original.keywords)!==JSON.stringify(draft.keywords);
+}
+// The lock originates in the editor, never from a model-supplied JSON field.
+export function validateDrafts(drafts,rows){
+ const packed=packRecords(drafts.map(d=>d.value));
+ const originals=packRecords(drafts.map(d=>d.original));
+ const baseline=[...originals.create,...originals.update];
+ return validateResult(JSON.stringify(packed),rows).map((record,i)=>
+   draftChanged(baseline[i],record)?{...record,locked:true}:record);
+}
 export function filterRecords(records,entries,blocked=[]){
  const seen=new Set([...Object.values(entries??{}).map(e=>normalize(e.content)),...blocked]);
  return records.filter(m=>{
@@ -43,18 +61,41 @@ export function filterRecords(records,entries,blocked=[]){
 }
 // Per-chat cursor: processed prefix is fingerprinted so deleted/edited/swiped history
 // cannot silently shift the next batch. Hash is a change detector, not encryption.
-export function fingerprint(rows){
+// v3 includes both halves of supplementary characters. Old markers remain
+// readable until the next successful advance. Checkpoints store no chat text.
+function digest(rows,legacy=false,onBoundary=null){
  let h=2166136261;
- for(const row of rows){for(const ch of JSON.stringify([row.id,row.role,row.date,row.text])){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}}
+ for(let i=0;i<rows.length;i++){
+  const row=rows[i], value=JSON.stringify([row.id,row.role,row.date,row.text]);
+  if(legacy){
+   for(const ch of value)h=Math.imul(h^ch.charCodeAt(0),16777619);
+  }else{
+   for(let j=0;j<value.length;j++)h=Math.imul(h^value.charCodeAt(j),16777619);
+  }
+  if(onBoundary&&(i+1)%50===0)onBoundary(i+1,(h>>>0).toString(16));
+ }
  return (h>>>0).toString(16);
 }
-export function makeCursor(rows,count){return {count,hash:fingerprint(rows.slice(0,count))};}
+export function fingerprint(rows){return digest(rows);}
+export function makeCursor(rows,count){
+ if(!Number.isSafeInteger(count)||count<0||count>rows.length)throw Error('Некорректная точка отсчёта.');
+ const checkpoints={};
+ const hash=digest(rows.slice(0,count),false,(end,sum)=>{checkpoints[end]=sum;});
+ return {count,hash,version:3,checkpoints};
+}
 export function nextBatch(rows,cursor,limit=50){
  const n=cursor?.count??0;
- if(!Number.isSafeInteger(n)||n<0||n>rows.length||(cursor&&cursor.hash!==fingerprint(rows.slice(0,n))))return {changed:true,rows:[],remaining:0};
+ if(!Number.isSafeInteger(n)||n<0||(cursor?.version!=null&&cursor.version!==3))return {changed:true,rows:[],remaining:0,recover:0};
+ if(cursor){
+  let recover=0,validPrefix=true;
+  const actual=digest(rows.slice(0,n),cursor.version!==3,(end,sum)=>{
+   if(cursor.version!==3||cursor.checkpoints?.[end]!==sum)validPrefix=false;
+   if(validPrefix)recover=end;
+  });
+  if(n>rows.length||cursor.hash!==actual)return {changed:true,rows:[],remaining:0,recover};
+ }
  return {changed:false,rows:rows.slice(n,n+limit),remaining:rows.length-n,start:n};
 }
-
 
 // A reread never marks older, unseen rows as processed.
 export function memoryWindow(all,cursor,recent=0){
@@ -66,6 +107,15 @@ export function memoryWindow(all,cursor,recent=0){
  if(state.changed)throw Error('Обработанная история изменилась. Можно разобрать последние сообщения вручную.');
  return {rows:state.rows,progress:makeCursor(all,state.start+state.rows.length)};
 }
+export function queueInfo(state,automatic){
+ if(!state||state.changed||!state.remaining)return '';
+ const {remaining}=state;
+ const requests=Math.ceil(remaining/50);
+ const next=Math.min(remaining,50);
+ if(!automatic)return 'До конца очереди вручную: '+requests+' запр. Следующий разбор: '+next+' сообщ.';
+ if(remaining<50)return 'До следующего автоматического разбора осталось сообщений: '+(50-remaining)+'.';
+ return 'Готовых пакетов по 50: '+Math.floor(remaining/50)+'. За один запуск обрабатывается один пакет. Следующая проверка — после ответа персонажа. Можно разобрать пакет вручную.';
+}
 export function parseReview(raw,rows){
  if(typeof raw!=='string')throw Error('Модель не вернула текст.');
  let data;
@@ -73,5 +123,12 @@ export function parseReview(raw,rows){
  catch{throw Error('Модель вернула некорректный JSON. Ничего не сохранено.');}
  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Неверный формат разбора.');
  const {summary,...operations}=data;
- return {summary:typeof summary==='string'?summary.trim().slice(0,1800):'',records:validateResult(JSON.stringify(operations),rows)};
+ const text=typeof summary==='string'?summary.trim().slice(0,1800):'';
+ try{return {summary:text,records:validateResult(JSON.stringify(operations),rows)};}
+ catch(error){
+  // Manual preview only. Keep strict validation for automatic writes and discard
+  // the entire invalid batch, so a partial update cannot be mistaken for success.
+  if(!text)throw error;
+  return {summary:text,records:[],warning:error.message};
+ }
 }

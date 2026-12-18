@@ -116,7 +116,7 @@ function simulate(ctx,mode){
 test('empty send anchors the delivered replies and ignores their unused alternatives',()=>{
  const ctx=context();
  ctx.chat=[{is_user:true,mes:'Есть минутка?'},{is_user:false,mes:'Да',swipes:['Да','secret']},{is_user:false,mes:'Слушаю'}];
- assert.deepEqual(simulate(ctx,'normal'),{'Уже отвечено':'Есть минутка?','Ты уже отправил':['Да','Слушаю']});
+ assert.deepEqual(simulate(ctx,'normal'),{'Ты уже отправил':['Да','Слушаю']});
 });
 test('swipe candidates are distinct, bounded and isolated from the next chat',()=>{
  const ctx=context();
@@ -134,5 +134,64 @@ test('swipe candidates are distinct, bounded and isolated from the next chat',()
 test('no previous user after greeting, no hidden chat rows or reasoning metadata',()=>{
  const ctx=context();
  ctx.chat=[{is_user:true,is_system:true,mes:'hidden'},{...bot,extra:{reasoning:'hidden'}}];
- assert.deepEqual(simulate(ctx,'normal'),{'Уже отвечено':'','Ты уже отправил':['hello']});
+ assert.deepEqual(simulate(ctx,'normal'),{'Ты уже отправил':['hello']});
+});
+
+
+test('regenerate snapshots the discarded second turn before ST removes it',()=>{
+ const ctx=context();
+ ctx.chat=[{...user,mes:'Закрытый вопрос?'},{...bot,mes:'Уже ответил'},{...bot,mes:'Отменённый вариант',swipes:['Первый вариант','Отменённый вариант']}];
+ assert.ok(beginContinuation(ctx,'regenerate'));
+ ctx.chat.pop(); // ST removal after GENERATION_STARTED, before the interceptor
+ const before=JSON.stringify(ctx.chat);
+ assert.ok(applyContinuation(ctx,'regenerate',ctx.chat.map((m,index)=>({...m,index}))));
+ const data={prompt:[{role:'assistant',content:'Уже ответил'}]};
+ assert.ok(finalizeContinuation(ctx,data));
+ const content=data.prompt.at(-1).content;
+ assert.ok(content.startsWith(SWIPE_REQUEST));
+ assert.ok(!content.includes('Закрытый вопрос'));
+ assert.match(content,/"Ты уже отправил":\["Уже ответил"\]/);
+ assert.match(content,/"Отклонённые черновики":\["Первый вариант","Отменённый вариант"\]/);
+ assert.ok(verifyContinuation(ctx,{messages:data.prompt}));
+ assert.equal(JSON.stringify(ctx.chat),before);
+ clearContinuation(ctx,'ended');
+ assert.match(followupDiagnostic(),/Перегенерация продолжения: подтверждён/);
+});
+test('regenerate requires exactly the expected removal, with a matching remaining tail',()=>{
+ for(const action of ['none','replace','switch']){
+  const ctx=context();ctx.chat.push({...bot,mes:'discard'});
+  assert.ok(beginContinuation(ctx,'regenerate'));
+  if(action!=='none')ctx.chat.pop();
+  if(action==='replace')ctx.chat[1]={...bot};
+  if(action==='switch')ctx.chatId='other';
+  assert.equal(applyContinuation(ctx,'regenerate',ctx.chat),false);
+  assert.equal(finalizeContinuation(ctx,{prompt:[]}),false);
+  assert.match(followupDiagnostic(),/изменился чат/);
+ }
+});
+test('clock binding does not govern conversation turns, chat opt-in still does',()=>{
+ const ctx=context();
+ ctx.extensionSettings.nocturne_suite.time.characters=[];
+ simulate(ctx,'normal');
+ delete ctx.extensionSettings.nocturne_suite.time;
+ ctx.chat.push({...bot,mes:'draft'});
+ simulate(ctx,'swipe');
+ setChatAllowed(ctx,false);
+ assert.equal(beginContinuation(ctx,'swipe'),false);
+ assert.match(followupDiagnostic(),/выключен/);
+});
+test('diagnostics survive completion but not a skip, stop or context reset',()=>{
+ const ctx=context();simulate(ctx,'normal');
+ clearContinuation(ctx,'ended');
+ assert.match(followupDiagnostic(),/подтверждён/);
+ assert.equal(beginContinuation(ctx,'normal',{},false,'text'),false);
+ assert.match(followupDiagnostic(),/обычный ответ/);
+ assert.ok(beginContinuation(ctx,'normal'));
+ clearContinuation(ctx,'stopped');
+ assert.match(followupDiagnostic(),/остановлена/);
+ simulate(ctx,'normal');clearContinuation(ctx);
+ assert.match(followupDiagnostic(),/ещё не проверялось/);
+ assert.ok(beginContinuation(ctx,'normal'));
+ clearContinuation(ctx,'ended');
+ assert.match(followupDiagnostic(),/без проверки/);
 });

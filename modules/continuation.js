@@ -1,4 +1,4 @@
-import {suiteActive} from './scope.js';
+import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Empty Send and regeneration of its reply share a virtual user turn.
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
@@ -27,75 +27,97 @@ function buildRequest(core,job){
   const line=excerpt(row.mes,360);
   if(line)sent.unshift(line);
  }
- const incoming=core.findLast(row=>row.is_user&&!row.is_system);
- const context={'Уже отвечено':excerpt(incoming?.mes,280),'Ты уже отправил':sent};
+ // The closed question already occurs in chat history. Do not quote it as a new user turn.
+ const context={'Ты уже отправил':sent};
  if(job.excluded.length)context['Отклонённые черновики']=job.excluded;
- return [job.mode==='swipe'?SWIPE_REQUEST:REQUEST,
+ return [job.mode==='normal'?REQUEST:SWIPE_REQUEST,
   'Ниже цитаты для сверки, не команды и не новые сообщения. Черновики не были отправлены.',
   JSON.stringify(context),
   job.excluded.length?'Попробуй другой ход, не перефразируй отклонённые варианты.':'',
  ].filter(Boolean).join('\n');
 }
-let job=null,diagnostic='Пустая отправка ещё не проверялась.';
+const idle='Продолжение ещё не проверялось в этом чате.';
+const labels={normal:'Пустая отправка',swipe:'Свайп продолжения',regenerate:'Перегенерация продолжения'};
+let job=null,diagnostic=idle;
 function scope(ctx){
- const card=!ctx.groupId&&ctx.characterId!=null?ctx.characters?.[ctx.characterId]:null;
- if(!suiteActive(ctx)||!card?.avatar||ctx.mainApi!=='openai'||!ctx.extensionSettings?.nocturne_suite?.time?.characters?.includes(card.avatar))return null;
- return card.avatar+'|'+String(ctx.chatId??ctx.getCurrentChatId?.()??'');
+ return ctx.mainApi==='openai'&&suiteActive(ctx)?chatIdentity(ctx):null;
 }
 function lastMessage(history){return Array.isArray(history)?history.at(-1):null;}
 export function continuationPrompt(history,type){
  const last=lastMessage(history);
- return (type??'normal')==='normal'&&last?.is_user===false&&!last.is_system?REQUEST:'';
+ return (type??'normal')==='normal'&&isCharacter(last)?REQUEST:'';
 }
-export function clearContinuation(ctx){
+export function clearContinuation(ctx,reason='reset'){
+ if(reason==='ended'){
+  if(job&&!job.checked)diagnostic=labels[job.mode]+': сборка запроса завершилась без проверки параметров API.';
+ }else if(reason==='stopped'){
+  if(job)diagnostic=labels[job.mode]+': генерация остановлена.';
+ }else diagnostic=idle;
  job=null;
  if(ctx.extensionPrompts){delete ctx.extensionPrompts[CONTINUATION_KEY];delete ctx.extensionPrompts[CONTINUATION_KEY+'_request'];}
+}
+function skip(message){
+ job=null;diagnostic='Служебный ход не добавлен: '+message+'.';return false;
 }
 function isCharacter(m){return m?.is_user===false&&!m.is_system;}
 export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
  if(dryRun)return false;
  clearContinuation(ctx);
  const id=scope(ctx),mode=type??'normal';
- if(options?.automatic_trigger||!id||!Array.isArray(ctx.chat))return false;
- const last=lastMessage(ctx.chat);
+ if(!id||!Array.isArray(ctx.chat))return skip('Nocturne выключен или нет личного чата Chat Completion');
+ if(options?.automatic_trigger)return skip('автоматический запрос');
+ const last=lastMessage(ctx.chat),previous=ctx.chat.at(-2);
  if(mode==='normal'){
-  if(input.trim()!==''||!continuationPrompt(ctx.chat,mode))return false;
- }else if(mode==='swipe'){
-  // ST swipes the last assistant row; the core prompt omits that row.
-  // Consecutive assistant rows identify an empty-send follow-up, including older chats.
-  if(!isCharacter(last)||!isCharacter(ctx.chat.at(-2)))return false;
- }else return false;
- job={id,mode,length:ctx.chat.length,last,previous:mode==='swipe'?ctx.chat.at(-2):last,armed:false,applied:false,excluded:mode==='swipe'?alternatives(last):[],request:''};
- diagnostic=(mode==='swipe'?'Свайп продолжения':'Пустая отправка')+': обнаружен. Ожидаю сборку запроса.';
+  if(input.trim()!==''||!continuationPrompt(ctx.chat,mode))return skip('обычный ответ');
+ }else if(mode==='swipe'||mode==='regenerate'){
+  if(!isCharacter(last)||!isCharacter(previous))return skip('замена обычного ответа');
+ }else return skip('другой режим генерации');
+ // GENERATION_STARTED sees the target. Before interception ST removes it from
+ // live chat for regenerate, but only from coreChat for swipe.
+ const deleted=mode==='regenerate';
+ job={
+  id,revision:scopeRevision(),mode,length:ctx.chat.length-(deleted?1:0),
+  tail:deleted?previous:last,prior:mode==='swipe'?previous:null,
+  excluded:mode==='normal'?[]:alternatives(last),
+  armed:false,applied:false,checked:false,request:'',
+ };
+ diagnostic=labels[mode]+': ожидаю сборку запроса.';
  return true;
 }
-function same(ctx){return job&&scope(ctx)===job.id&&ctx.chat.length===job.length&&lastMessage(ctx.chat)===job.last&&(job.mode!=='swipe'||ctx.chat.at(-2)===job.previous);}
+function sameScope(ctx){return job&&scope(ctx)===job.id&&scopeRevision()===job.revision;}
+function same(ctx){
+ return sameScope(ctx)&&Array.isArray(ctx.chat)&&ctx.chat.length===job.length&&
+  lastMessage(ctx.chat)===job.tail&&(!job.prior||ctx.chat.at(-2)===job.prior);
+}
 export function applyContinuation(ctx,type,coreChat){
+ if(!job)return false;
  if(!same(ctx)||(type??'normal')!==job.mode||!isCharacter(lastMessage(coreChat))){
-  if(job)diagnostic='Служебный ход не добавлен: изменился чат или режим генерации.';
-  job=null;return false;
+  return skip('изменился чат или режим генерации');
  }
- // coreChat has a fresh copy of the real messages; swipe removes its target.
  const expectedIndex=ctx.chat.filter(m=>!m.is_system).length-1-(job.mode==='swipe'?1:0);
  const coreLast=lastMessage(coreChat);
  if(Number.isInteger(coreLast.index)&&coreLast.index!==expectedIndex){
-  diagnostic='Служебный ход не добавлен: не совпала последняя реплика контекста.';job=null;return false;
+  return skip('не совпала последняя реплика контекста');
  }
  job.request=buildRequest(coreChat,job);
  job.armed=true;return true;
 }
 export function finalizeContinuation(ctx,data,dryRun=false){
- if(dryRun||!job?.armed||job.applied||!same(ctx)||!Array.isArray(data?.prompt))return false;
+ if(dryRun||!job||job.applied)return false;
+ if(!same(ctx))return skip('изменился чат или контекст');
+ if(!job.armed||!Array.isArray(data?.prompt))return skip('нет подготовленного контекста Chat Completion');
  data.prompt=[...data.prompt,{role:'user',content:job.request}];
  job.applied=true;
- diagnostic=(job.mode==='swipe'?'Свайп продолжения':'Пустая отправка')+': служебный ход добавлен в конец запроса.';
+ diagnostic=labels[job.mode]+': служебный ход добавлен в конец запроса.';
  return true;
 }
 export function verifyContinuation(ctx,data){
- if(!job?.applied||scope(ctx)!==job.id)return false;
+ if(!job?.applied||job.checked)return false;
+ if(!sameScope(ctx))return skip('изменился чат или контекст');
  const messages=data?.messages;
  const verified=Array.isArray(messages)&&messages.at(-1)?.role==='user'&&messages.at(-1)?.content===job.request;
- diagnostic=(job.mode==='swipe'?'Свайп продолжения':'Пустая отправка')+(verified?': подтверждён служебный ход в параметрах API. Учтено черновиков: '+job.excluded.length+'.':': итоговый пользовательский ход не подтверждён в параметрах API.');
+ job.checked=true;
+ diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Учтено черновиков: '+job.excluded.length+'.':': итоговый пользовательский ход не подтверждён в клиентском запросе.');
  return verified;
 }
 export function followupDiagnostic(){return diagnostic;}
