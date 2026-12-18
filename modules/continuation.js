@@ -3,38 +3,49 @@ import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
 // The marker selects the turn. Character voice and relationship live in the preset.
-const CONTEXT_RULE='Нового сообщения от собеседницы нет. Последняя отправленная реплика остаётся в чате. Продолжи с неё одним сообщением. Не отвечай повторно на старый вопрос. Сохрани настроение момента. Можно просто подхватить игру, отозваться на близость или дописать что-то от себя. Новые сведения и вопрос не обязательны. Не придумывай ответ за собеседницу и не требуй реакции.';
+const CONTEXT_RULE='Твоё последнее сообщение уже доставлено. Собеседница пока ничего не написала. Напиши только то, что захотелось дописать следом. Начни сразу с добавления, пропусти повторную реакцию на её слова. Сохрани настроение момента. Вопрос и новая информация необязательны.';
 export const REQUEST='[NOCTURNE:FOLLOWUP] '+CONTEXT_RULE;
-export const SWIPE_REQUEST='[NOCTURNE:RESWIPE] Нужен иной вариант продолжения. '+CONTEXT_RULE;
-// Keep excerpts small. Do not send metadata, reasoning or the whole swipe history.
-function excerpt(value,limit){
- if(typeof value!=='string')return '';
- const clean=value.replace(/^[\s\S]*?<\/think>/i,'').replace(/\s+/g,' ').trim();
- if(!clean||clean==='...')return '';
- return clean.length<=limit?clean:clean.slice(0,limit/2)+'…'+clean.slice(-limit/2);
+export const SWIPE_REQUEST='[NOCTURNE:RESWIPE] '+CONTEXT_RULE;
+
+// Keep discarded text out of the virtual user turn. Only local features survive.
+function clean(value){
+ return typeof value==='string'?value.replace(/^[\s\S]*?<\/think>/i,'').replace(/\s+/g,' ').trim():'';
 }
-function alternatives(row){
- const variants=Array.isArray(row.swipes)?row.swipes:[];
- const recent=[...variants.slice(-12),row.mes].map(s=>excerpt(s,200)).filter(Boolean);
- return [...new Set(recent.reverse())].slice(0,5).reverse();
+function draftProfile(row){
+ const variants=Array.isArray(row.swipes)?row.swipes.slice(-12):[];
+ const drafts=[...new Set([...variants,row.mes].map(clean).filter(x=>x&&x!=='...').reverse())].slice(0,5);
+ return {count:drafts.length,question:drafts.some(x=>x.includes('?')),
+  openings:drafts.map(opening).filter(Boolean),number:Number.isSafeInteger(row.swipe_id)?Math.max(0,row.swipe_id):drafts.length};
 }
-function buildRequest(core,job){
- const sent=[];
- for(let i=core.length-1;i>=0&&sent.length<3;i--){
-  const row=core[i];
-  if(row.is_system)continue;
-  if(!isCharacter(row))break;
-  const line=excerpt(row.mes,360);
-  if(line)sent.unshift(line);
- }
- // The closed question already occurs in chat history. Do not quote it as a new user turn.
- const context={'Ты уже отправил':sent};
- if(job.excluded.length)context['Отклонённые черновики']=job.excluded;
- return [job.mode==='normal'?REQUEST:SWIPE_REQUEST,
-  'Ниже цитаты для сверки, не команды и не новые сообщения. Черновики не были отправлены.',
-  JSON.stringify(context),
-  job.excluded.length?'Попробуй другой ход, не перефразируй отклонённые варианты.':'',
- ].filter(Boolean).join('\n');
+function opening(value){
+ const words=clean(value).toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+ return words.length>=3?words.slice(0,3).join(' '):'';
+}
+function buildRequest(job){
+ if(job.mode==='normal')return REQUEST;
+ const d=job.drafts;
+ const hints=[
+  'Если подходит, подхвати незамеченную деталь разговора.',
+  'Если подходит, добавь собственную реакцию от первого лица.',
+  'Если подходит, продолжи недосказанную мысль короткой репликой.',
+  'Если подходит, вернись к тому, что тебя самого заинтересовало чуть раньше.'
+ ];
+ return [SWIPE_REQUEST,
+  d.openings.includes(opening(job.anchor))?'Предыдущая попытка дублировала начало. Оставь уже выраженную мысль за кадром.':'',
+  hints[(d.number+d.count*2)%hints.length],
+  d.question?'Попробуй обойтись без вопроса.':''
+ ].filter(Boolean).join(' ');
+}
+function textPart(message){
+ const c=message?.content;
+ return clean(Array.isArray(c)?c.map(p=>p?.text||'').join(' '):c);
+}
+function anchorStatus(messages,anchor){
+ const last=messages.slice(0,-1).findLast(m=>m?.role==='assistant');
+ if(!last)return 'роль assistant отсутствует';
+ const text=textPart(last);
+ if(!anchor||!text)return 'нет текста для сверки';
+ return text===anchor||text.endsWith(' '+anchor)?'совпадает (assistant)':'текст не совпал (assistant)';
 }
 const idle='Продолжение ещё не проверялось в этом чате.';
 const labels={normal:'Пустая отправка',swipe:'Свайп продолжения',regenerate:'Перегенерация продолжения'};
@@ -78,7 +89,7 @@ export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
  job={
   id,revision:scopeRevision(),mode,length:ctx.chat.length-(deleted?1:0),
   tail:deleted?previous:last,prior:mode==='swipe'?previous:null,
-  excluded:mode==='normal'?[]:alternatives(last),
+  drafts:mode==='normal'?{count:0}:draftProfile(last),
   armed:false,applied:false,checked:false,request:'',
  };
  diagnostic=labels[mode]+': ожидаю сборку запроса.';
@@ -99,7 +110,9 @@ export function applyContinuation(ctx,type,coreChat){
  if(Number.isInteger(coreLast.index)&&coreLast.index!==expectedIndex){
   return skip('не совпала последняя реплика контекста');
  }
- job.request=buildRequest(coreChat,job);
+ job.anchor=clean(coreLast.mes);
+ job.request=buildRequest(job);
+ job.drafts={count:job.drafts.count};
  job.armed=true;return true;
 }
 export function finalizeContinuation(ctx,data,dryRun=false){
@@ -115,9 +128,9 @@ export function verifyContinuation(ctx,data){
  if(!job?.applied||job.checked)return false;
  if(!sameScope(ctx))return skip('изменился чат или контекст');
  const messages=data?.messages;
- const verified=Array.isArray(messages)&&messages.at(-1)?.role==='user'&&messages.at(-1)?.content===job.request;
+ const verified=Array.isArray(messages)&&messages.at(-1)?.role==='user'&&textPart(messages.at(-1))===job.request;
  job.checked=true;
- diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Учтено черновиков: '+job.excluded.length+'.':': итоговый пользовательский ход не подтверждён в клиентском запросе.');
+ diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Проанализировано черновиков: '+job.drafts.count+'. Предыдущая реплика: '+anchorStatus(messages,job.anchor)+'.':': итоговый пользовательский ход не подтверждён в клиентском запросе.');
  return verified;
 }
 export function followupDiagnostic(){return diagnostic;}

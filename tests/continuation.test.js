@@ -86,9 +86,9 @@ test('ordinary swipes, initial greeting and changed context are excluded',()=>{
 test('follow-ups preserve emotional continuity while avoiding paraphrase',()=>{
  for(const prompt of [REQUEST,SWIPE_REQUEST]){
   assert.match(prompt,/Сохрани настроение момента/);
-  assert.match(prompt,/Не отвечай повторно/);
-  assert.match(prompt,/Новые сведения и вопрос не обязательны/);
-  assert.match(prompt,/не требуй реакции/);
+  assert.match(prompt,/пропусти повторную реакцию/);
+  assert.match(prompt,/Вопрос и новая информация необязательны/);
+  assert.match(prompt,/Собеседница пока ничего не написала/);
  }
  assert.ok(REQUEST.startsWith('[NOCTURNE:FOLLOWUP]'));
  assert.ok(SWIPE_REQUEST.startsWith('[NOCTURNE:RESWIPE]'));
@@ -97,7 +97,7 @@ test('follow-ups preserve emotional continuity while avoiding paraphrase',()=>{
  assert.equal(applyContinuation(ctx,'swipe',ctx.chat.slice(0,-1)),true);
  const data={prompt:[]};
  assert.equal(finalizeContinuation(ctx,data),true);
- assert.ok(data.prompt.at(-1).content.includes('"Отклонённые черновики":["follow-up"]'));
+ assert.ok(!data.prompt.at(-1).content.includes('follow-up'));
  assert.equal(verifyContinuation(ctx,{messages:data.prompt}),true);
 });
 
@@ -111,30 +111,30 @@ function simulate(ctx,mode){
  assert.ok(finalizeContinuation(ctx,data));
  assert.ok(verifyContinuation(ctx,{messages:data.prompt}));
  assert.equal(JSON.stringify(ctx.chat),before);
- return JSON.parse(data.prompt.at(-1).content.split('\n').find(x=>x.startsWith('{')));
+ return data.prompt.at(-1).content;
 }
 test('empty send anchors the delivered replies and ignores their unused alternatives',()=>{
  const ctx=context();
  ctx.chat=[{is_user:true,mes:'Есть минутка?'},{is_user:false,mes:'Да',swipes:['Да','secret']},{is_user:false,mes:'Слушаю'}];
- assert.deepEqual(simulate(ctx,'normal'),{'Ты уже отправил':['Да','Слушаю']});
+ assert.equal(simulate(ctx,'normal'),REQUEST);
 });
 test('swipe candidates are distinct, bounded and isolated from the next chat',()=>{
  const ctx=context();
  const row={is_user:false,mes:'...',swipes:['a','b','c','d','e','f','f','<think>hidden</think>g'],swipe_id:8};
  ctx.chat.push(row);
  const first=simulate(ctx,'swipe');
- assert.deepEqual(first['Отклонённые черновики'],['c','d','e','f','g']);
- assert.deepEqual(first['Ты уже отправил'],['hello']);
+ assert.ok(!first.includes('hidden'));
+ assert.ok(!first.includes('hello'));
  assert.match(followupDiagnostic(),/черновиков: 5/);
  row.swipe_id+=3;row.swipes.push('h','i','j');
  assert.notDeepEqual(first,simulate(ctx,'swipe'));
  const fresh=context();fresh.chatId='new';setChatAllowed(fresh,true);
- assert.equal(simulate(fresh,'normal')['Отклонённые черновики'],undefined);
+ assert.equal(simulate(fresh,'normal'),REQUEST);
 });
 test('no previous user after greeting, no hidden chat rows or reasoning metadata',()=>{
  const ctx=context();
  ctx.chat=[{is_user:true,is_system:true,mes:'hidden'},{...bot,extra:{reasoning:'hidden'}}];
- assert.deepEqual(simulate(ctx,'normal'),{'Ты уже отправил':['hello']});
+ assert.equal(simulate(ctx,'normal'),REQUEST);
 });
 
 
@@ -149,9 +149,7 @@ test('regenerate snapshots the discarded second turn before ST removes it',()=>{
  assert.ok(finalizeContinuation(ctx,data));
  const content=data.prompt.at(-1).content;
  assert.ok(content.startsWith(SWIPE_REQUEST));
- assert.ok(!content.includes('Закрытый вопрос'));
- assert.match(content,/"Ты уже отправил":\["Уже ответил"\]/);
- assert.match(content,/"Отклонённые черновики":\["Первый вариант","Отменённый вариант"\]/);
+ assert.doesNotMatch(content,/Закрытый вопрос|Уже ответил|Отменённый вариант|Первый вариант/);
  assert.ok(verifyContinuation(ctx,{messages:data.prompt}));
  assert.equal(JSON.stringify(ctx.chat),before);
  clearContinuation(ctx,'ended');
@@ -194,4 +192,27 @@ test('diagnostics survive completion but not a skip, stop or context reset',()=>
  assert.ok(beginContinuation(ctx,'normal'));
  clearContinuation(ctx,'ended');
  assert.match(followupDiagnostic(),/без проверки/);
+});
+
+test('third variant uses local features without replaying delivered or rejected text',()=>{
+ const ctx=context();
+ const anchor='Одобряю. До поезда ещё полчаса.';
+ ctx.chat=[{...user,mes:'Поеду вечером'},{...bot,mes:anchor},{...bot,swipe_id:2,mes:'...',swipes:['Одобряю. До поезда ещё много времени','Хороший выбор. Возьмёшь книгу?']}];
+ const content=simulate(ctx,'swipe');
+ assert.doesNotMatch(content,/поезд|Одобряю|книгу|вечером/i);
+ assert.match(content,/дублировала/);assert.match(content,/без вопроса/);
+ assert.match(followupDiagnostic(),/черновиков: 2/);
+ assert.match(followupDiagnostic(),/роль assistant отсутствует/);
+});
+test('diagnostic verifies content parts, distinguishes mismatch, never prints private text',()=>{
+ for(const text of ['private','different']){
+  const c=context();c.chat[1]={...bot,mes:'private'};
+  beginContinuation(c,'normal');applyContinuation(c,'normal',c.chat);
+  const d={prompt:[{role:'assistant',content:[{type:'text',text}]},{role:'system',content:'time'}]};
+  finalizeContinuation(c,d);
+  const marker=d.prompt.at(-1);marker.content=[{type:'text',text:marker.content}];
+  assert.ok(verifyContinuation(c,{messages:d.prompt}));
+  assert.match(followupDiagnostic(),text==='private'?/совпадает/:/не совпал/);
+  assert.doesNotMatch(followupDiagnostic(),/private|different/);
+ }
 });
