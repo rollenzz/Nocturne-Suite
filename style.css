@@ -192,14 +192,6 @@
 #chat.noc-ios .mes_text>.noc-sticker-render img{width:104px;height:104px;max-width:100%;object-fit:contain}
 #chat.noc-ios .mes_text:has(.edit_textarea){width:100%!important;max-width:100%!important}
 #chat.noc-ios .mes_reasoning_details{max-width:min(86%,680px)!important;margin:0 0 4px!important}
-#chat.noc-ios .mes[is_user="false"].last_mes:not([is_system="true"]):not(.smallSysMes),
-body.swipeAllMessages #chat.noc-ios .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes){padding-bottom:32px!important}
-#chat.noc-ios .mes .swipe_left{left:10px!important;bottom:5px!important}
-#chat.noc-ios .mes .swipeRightBlock{right:12px!important;bottom:2px!important}
-#chat.noc-ios .mes.noc-arriving[is_user="true"] .mes_text{animation:noc-in-left 290ms cubic-bezier(.2,.8,.2,1) both}
-#chat.noc-ios .mes.noc-arriving[is_user="false"] .mes_text{animation:noc-in-right 290ms cubic-bezier(.2,.8,.2,1) both}
-@keyframes noc-in-left{from{opacity:0;transform:translate(-9px,7px) scale(.97)}to{opacity:1;transform:none}}
-@keyframes noc-in-right{from{opacity:0;transform:translate(9px,7px) scale(.97)}to{opacity:1;transform:none}}
 body.noc-ios-active #send_form{
  border:1px solid #37373b!important;border-radius:24px!important;background:#222225!important;
  box-shadow:none!important;padding:4px!important;box-sizing:border-box!important;
@@ -212,7 +204,7 @@ body.noc-ios-active #send_but{color:#dfb7ba!important}
  #chat.noc-ios .mes[is_user] .ch_name .timestamp{font-size:9px!important}
  #chat.noc-ios .mes[is_user] .mes_block>.mes_text:not(.inline_media):not(:has(.edit_textarea)){max-width:88%!important}
 }
-@media(prefers-reduced-motion:reduce){#chat.noc-ios .mes.noc-arriving .mes_text{animation:none!important}}
+
 
 /* A unified, rounded dark sheet for all Nocturne controls. */
 #nocturne-dashboard,#noc-sticker-picker{
@@ -309,24 +301,68 @@ body.noc-ios-active #send_but{color:#dfb7ba!important}
 #chat.noc-ios .mes[is_user]:not([is_system="true"]):not(.smallSysMes) .ch_name .mes_buttons{opacity:1!important;display:flex;align-items:center;gap:7px}
 #chat.noc-ios .mes[is_user]:not(.noc-tools-open):not([is_system="true"]):not(.smallSysMes) .mes_reasoning_details:not([open]){display:none!important}
 #chat.noc-ios.noc-ios-avatars .mes[is_user]:not([is_system="true"]):not(.smallSysMes)>.mesAvatarWrapper{margin-top:0!important}
-#chat.noc-ios .mes[is_user="false"].noc-swipe-docked>.mes_block>.mes_text:not(:has(.edit_textarea)){
- padding-bottom:39px!important;min-width:min(112px,100%)!important;
+/* Both chevrons and the native counter share a row with the local clock.
+   The first row sizes itself to the full message, including attachments. */
+#chat.noc-ios .mes[is_user="false"].noc-swipe-docked:not([is_system="true"]):not(.smallSysMes){
+ display:grid!important;
+ grid-template-columns:max-content max-content 36px max-content minmax(0,1fr)!important;
+ grid-template-rows:auto auto!important;gap:0!important;align-items:center!important;
+}
+#chat.noc-ios .mes.noc-swipe-docked>.mesAvatarWrapper{
+ grid-area:1/1/2/2;align-self:start!important;
+}
+#chat.noc-ios.noc-ios-avatars .mes.noc-swipe-docked[is_user]:not([is_system="true"]):not(.smallSysMes)>.mesAvatarWrapper{margin-right:8px!important}
+#chat.noc-ios .mes.noc-swipe-docked>.mes_block{
+ grid-area:1/2/2/-1;justify-self:stretch;min-width:0;
+}
+#chat.noc-ios .mes.noc-swipe-docked>.swipe_left,
+#chat.noc-ios .mes.noc-swipe-docked>.swipeRightBlock,
+#chat.noc-ios .mes.noc-swipe-docked>.swipeRightBlock>.swipe_right{
+ position:static!important;inset:auto!important;margin:0!important;padding:0!important;
+ align-self:center!important;align-items:center!important;justify-content:center!important;
+ box-sizing:border-box!important;height:34px!important;z-index:auto!important;
 }
 #chat.noc-ios .mes.noc-swipe-docked>.swipe_left{
- position:absolute!important;left:var(--noc-swipe-left,10px)!important;
- top:var(--noc-swipe-top,auto)!important;bottom:auto!important;right:auto!important;
- width:28px!important;height:28px!important;font-size:15px!important;z-index:3;
+ grid-area:2/3/3/4!important;display:flex;width:36px!important;font-size:13px!important;
 }
 #chat.noc-ios .mes.noc-swipe-docked>.swipeRightBlock{
- position:absolute!important;right:var(--noc-swipe-right,10px)!important;
- top:var(--noc-swipe-top,auto)!important;bottom:auto!important;left:auto!important;
- flex-direction:row-reverse!important;align-items:center!important;gap:1px!important;
- height:28px!important;z-index:3;
+ grid-area:2/4/3/5!important;display:flex;flex-direction:row-reverse!important;
+ width:max-content!important;gap:0!important;
 }
-#chat.noc-ios .mes.noc-swipe-docked .swipe_right{width:28px!important;height:28px!important;font-size:15px!important}
-#chat.noc-ios .mes.noc-swipe-docked .swipes-counter{margin:0!important;min-width:25px!important;height:auto!important;padding:0 3px!important;font-size:10px!important}
-#chat.noc-ios .mes.noc-arriving[is_user="true"] .mes_text{animation-name:noc-in-right}
-#chat.noc-ios .mes.noc-arriving[is_user="false"] .mes_text{animation-name:noc-in-left}
+#chat.noc-ios .mes.noc-swipe-docked .swipe_right{width:36px!important;font-size:13px!important}
+#chat.noc-ios .mes.noc-swipe-docked .swipes-counter{
+ box-sizing:border-box!important;min-width:38px!important;margin:0!important;
+ padding:0 3px!important;height:34px!important;align-items:center!important;
+ font-size:11px!important;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+#chat.noc-ios .mes.noc-swipe-docked :is(.swipe_left,.swipe_right,.swipes-counter){
+ color:#c2b9b8!important;text-shadow:none!important;opacity:.76;
+}
+#chat.noc-ios .mes.noc-swipe-docked :is(.swipe_left,.swipe_right,.swipes-counter):is(:hover,:focus-visible,:active){opacity:1}
+#chat.noc-ios .mes[is_user="false"]:not(.noc-swipe-docked)>:is(.swipe_left,.swipeRightBlock){
+ opacity:0!important;pointer-events:none!important;
+}
+#chat.noc-ios .mes[is_user="false"]:not(.noc-swipe-docked)>.swipeRightBlock>*{pointer-events:none!important}
+
+/* Animate only the new bubble. Its layout and the native swipe slide stay independent. */
+@media (prefers-reduced-motion:no-preference){
+ #chat.noc-ios.noc-ios-motion .mes.noc-arriving[is_user]>.mes_block>.mes_text:not(:has(.edit_textarea)){
+  animation:noc-rise 340ms cubic-bezier(.22,.74,.24,1) backwards;
+  transform-origin:bottom left;
+ }
+ #chat.noc-ios.noc-ios-motion .mes.noc-arriving[is_user="true"]>.mes_block>.mes_text:not(:has(.edit_textarea)){
+  animation-duration:400ms;transform-origin:bottom right;
+ }
+ #chat.noc-ios.noc-ios-motion .mes.noc-arriving .noc-message-time{
+  animation:noc-clock-in 220ms ease-out 95ms backwards;
+ }
+}
+@keyframes noc-rise{
+ from{opacity:0;translate:0 12px;scale:.985}
+ 55%{opacity:1}
+ to{opacity:1;translate:0 0;scale:1}
+}
+@keyframes noc-clock-in{from{opacity:0}to{opacity:1}}
 #chat.noc-ios .mes[is_user] :is(.mes_text,.mes_reasoning,.edit_textarea,.swipes-counter),
 body.noc-ios-active #send_textarea,
 #nocturne-dashboard,#noc-sticker-picker,
@@ -385,11 +421,7 @@ body.noc-ios-active #form_sheld.isExecutingCommandsFromChatInput #send_but{width
  body.noc-ios-active #nonQRFormItems{column-gap:3px!important}
  body.noc-ios-active #send_textarea{padding:9px 10px!important}
 }
-@media(prefers-reduced-motion:reduce){#chat.noc-ios .mes.noc-arriving .mes_text{animation:none!important}}
 
-/* Remove the old external swipe clearance now that controls live inside bubbles. */
-#chat.noc-ios .mes[is_user="false"].last_mes:not([is_system="true"]):not(.smallSysMes),
-body.swipeAllMessages #chat.noc-ios .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes){padding-bottom:5px!important}
 
 body.noc-ios-active #form_sheld{background:var(--noc-composer-background,#141416)!important}
 body.noc-ios-active #send_but{background:var(--noc-composer-user,#551616)!important}
@@ -415,7 +447,8 @@ body.noc-ios-active #form_sheld.isExecutingCommandsFromChatInput #rightSendForm>
 
 /* Compact local HH:mm below the bubble, independent of hidden Tavern headers. */
 #chat .noc-message-time{display:none}
-#chat.noc-ios.noc-ios-timestamps .mes_block>.noc-message-time{
+#chat.noc-ios.noc-ios-timestamps .mes_block>.noc-message-time,
+#chat.noc-ios.noc-ios-timestamps .mes.noc-swipe-docked>.noc-message-time{
  display:block!important;align-self:flex-start!important;
  margin:3px 4px 0!important;padding:0!important;
  color:#888890!important;font-family:"Nocturne Nunito",ui-rounded,system-ui,sans-serif!important;
@@ -424,6 +457,10 @@ body.noc-ios-active #form_sheld.isExecutingCommandsFromChatInput #rightSendForm>
  text-shadow:none!important;pointer-events:none;white-space:nowrap;
 }
 #chat.noc-ios.noc-ios-timestamps .mes[is_user="true"] .mes_block>.noc-message-time{align-self:flex-end!important}
+
+#chat.noc-ios.noc-ios-timestamps .mes.noc-swipe-docked[is_user="false"]>.noc-message-time{
+ grid-area:2/2/3/3;align-self:center!important;margin:0 10px 0 4px!important;
+}
 
 /* Stop occupies exactly the same slot as Send; preserve native display and click handler. */
 body.noc-ios-active #rightSendForm>#mes_stop{

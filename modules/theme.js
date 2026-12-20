@@ -16,8 +16,8 @@ function current(c=ctx()){
  return {id:card.avatar,name:card.name,settings:{...DEFAULT_THEME,enabled:!!bound,...root.cards[card.avatar]}};
 }
 const color=(s,fallback)=>/^#[0-9a-f]{6}$/i.test(s)?s:fallback;
-let root=null,chat=null,observer=null,seen=new WeakSet(),lastId=null,initialized=false,frame=0;
-let resizeObserver=null,observedBubbles=new Set(),layoutFrame=0,composerObserver=null,observedComposer=null;
+let root=null,chat=null,observer=null,seen=new WeakSet(),lastId=null,initialized=false;
+let layoutFrame=0,composerObserver=null,observedComposer=null;
 function setVar(row,key,value){if(row.style.getPropertyValue(key)!==value)row.style.setProperty(key,value);}
 function scheduleLayout(){if(layoutFrame)return;layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;observe();syncThemeClasses();layoutSwipes();});}
 export function messageTime(value,legacyParser){
@@ -30,14 +30,17 @@ function renderTimestamps(){
  for(const row of rows(chat)){
   const block=row.querySelector(':scope > .mes_block'),bubble=block?.querySelector(':scope > .mes_text');
   if(!block||!bubble)continue;
-  let label=block.querySelector(':scope > .noc-message-time');
+  let label=row.querySelector(':scope > .noc-message-time') || block.querySelector(':scope > .noc-message-time');
   const id=Number(row.getAttribute('mesid'));
   const m=Number.isInteger(id)&&id>=0?c.chat?.[id]:null;
   const time=show&&m&&!m.is_system&&typeof m.is_user==='boolean'?messageTime(m.send_date,c.timestampToMoment):'';
   if(!time){if(label)label.remove();continue;}
-  if(!label){label=document.createElement('span');label.className='noc-message-time';bubble.after(label);}
+  if(!label){label=document.createElement('span');label.className='noc-message-time';}
   if(label.textContent!==time)label.textContent=time;
-  if(label.previousElementSibling!==bubble)bubble.after(label);
+  // Only our own timestamp moves. Tavern owns the swipe controls and their listeners.
+  if(row.classList.contains('noc-swipe-docked')){
+   if(label.parentElement!==row)row.append(label);
+  }else if(label.previousElementSibling!==bubble)bubble.after(label);
  }
 }
 function generationVisible(){
@@ -51,27 +54,23 @@ function watchComposer(){
 }
 function layoutSwipes(){
  if(!chat)return;
- watchComposer();renderTimestamps();
+ watchComposer();
  const active=chat.classList.contains('noc-ios'),generating=active&&generationVisible();
+ const height=chat.scrollHeight;
+ const atBottom=active&&chat.clientHeight>0&&height-chat.clientHeight-chat.scrollTop<=2;
  chat.classList.toggle('noc-generating',generating);
- const targets=new Set();
+ const visible=el=>el&&!el.hidden&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none';
  for(const row of rows(chat)){
-  const bubble=row.querySelector(':scope > .mes_block > .mes_text');
-  const left=row.querySelector(':scope > .swipe_left'),right=row.querySelector(':scope > .swipeRightBlock');
-  const enabled=active&&row.getAttribute('is_user')==='false'&&row.getAttribute('is_system')!=='true'&&!!bubble&&!!left&&!!right;
-  const visible=el=>el&&!el.hidden&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none';
-  const dock=enabled&&!generating&&!bubble.querySelector('textarea,[contenteditable="true"]')&&getComputedStyle(bubble).display!=='none'&& (visible(left)||(visible(right)&&(visible(right.querySelector('.swipe_right'))||visible(right.querySelector('.swipes-counter')))));
+  const enabled=active&&!generating&&row.getAttribute('is_user')==='false'&&row.getAttribute('is_system')!=='true'&&!row.classList.contains('smallSysMes');
+  const bubble=enabled&&row.querySelector(':scope > .mes_block > .mes_text');
+  const left=bubble&&row.querySelector(':scope > .swipe_left'),right=bubble&&row.querySelector(':scope > .swipeRightBlock');
+  const dock=!!(left&&right&&!bubble.querySelector('textarea,[contenteditable="true"]')&&visible(bubble)&&
+   (visible(left)||(visible(right)&&(visible(right.querySelector('.swipe_right'))||visible(right.querySelector('.swipes-counter'))))));
   row.classList.toggle('noc-swipe-docked',dock);
-  if(!dock)continue;
-  targets.add(bubble);
-  const b=bubble.getBoundingClientRect(),r=row.getBoundingClientRect();
-  if(b.width<1||b.height<1)continue;
-  setVar(row,'--noc-swipe-left',Math.round(b.left-r.left+5)+'px');
-  setVar(row,'--noc-swipe-right',Math.round(r.right-b.right+5)+'px');
-  setVar(row,'--noc-swipe-top',Math.round(b.bottom-r.top-30)+'px');
  }
- if(resizeObserver){for(const b of observedBubbles)if(!targets.has(b))resizeObserver.unobserve(b);for(const b of targets)if(!observedBubbles.has(b))resizeObserver.observe(b);}
- observedBubbles=targets;
+ renderTimestamps();
+ // Allow the footer to grow at the bottom, without pulling a reader out of history.
+ if(atBottom&&chat.scrollHeight>height)chat.scrollTop=chat.scrollHeight;
 }
 function toggleMessageTools(e){
  if(!chat?.classList.contains('noc-ios')||e.defaultPrevented||e.target.closest('a,button,input,textarea,select,summary,[contenteditable="true"]')||globalThis.getSelection?.()?.isCollapsed===false)return;
@@ -85,19 +84,27 @@ function rows(el){return [...el.querySelectorAll('.mes[mesid]')];}
 function markExisting(){if(chat)for(const m of rows(chat))seen.add(m);}
 function observe(){
  const next=document.querySelector('#chat');if(next===chat)return;
- observer?.disconnect();resizeObserver?.disconnect();observedBubbles.clear();chat?.removeEventListener('click',toggleMessageTools);chat=next;seen=new WeakSet();markExisting();
+ observer?.disconnect();chat?.removeEventListener('click',toggleMessageTools);chat=next;seen=new WeakSet();markExisting();
  if(!chat)return;
  chat.addEventListener('click',toggleMessageTools);
- if(typeof ResizeObserver==='function'){resizeObserver=new ResizeObserver(scheduleLayout);resizeObserver.observe(chat);}
- observer=new MutationObserver(()=>{
-  scheduleLayout();if(frame)return;frame=requestAnimationFrame(()=>{
-   frame=0;if(!chat)return;
-   for(const m of rows(chat)){
-    if(seen.has(m))continue;seen.add(m);
-    if(!chat.classList.contains('noc-ios-motion')||m.getAttribute('is_system')==='true'||!m.classList.contains('last_mes'))continue;
-    m.classList.add('noc-arriving');setTimeout(()=>m.classList.remove('noc-arriving'),350);
+ // Start in the insertion microtask, before first paint. Ignore streamed text,
+ // swipe replacements and batches of older history.
+ observer=new MutationObserver(records=>{
+  scheduleLayout();
+  if(!chat?.classList.contains('noc-ios-motion'))return;
+  for(const record of records){
+   if(record.type!=='childList'||record.target!==chat)continue;
+   const added=[...record.addedNodes].filter(n=>n.matches?.('.mes[mesid]'));
+   for(const m of added){
+    if(seen.has(m))continue;
+    seen.add(m);
+    if(added.length!==1||m.parentElement!==chat||m.getAttribute('is_system')==='true'||m.classList.contains('smallSysMes'))continue;
+    if(!m.classList.contains('last_mes')&&m!==chat.lastElementChild)continue;
+    m.classList.add('noc-arriving');
+    const finish=()=>m.classList.remove('noc-arriving');
+    setTimeout(finish,550);
    }
-  });
+  }
  });
  observer.observe(chat,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','style']});
 }
