@@ -67,3 +67,11 @@ test('calendar titles precede ordinary turns and keep their original role and te
  assert.match(q,/Перед репликой — календарь/);
  assert.match(q,/После неё блоков нет/);
 });
+test('a delayed opener is a virtual turn in live and saved reports',()=>{
+ const rawPrompt=[{role:'assistant',content:'sent'},{role:'user',content:'[NOCTURNE:REOPEN] hidden'}];
+ const item={mesId:2,main_api:'openai',rawPrompt};
+ const chat=[{is_user:true,mes:'q'},{is_user:false,mes:'sent'},{is_user:false,mes:'next'}];
+ for(const report of [describeRequest(rawPrompt),savedReport(chat,[item])]){
+  assert.match(report,/После паузы/);assert.doesNotMatch(report,/hidden|Входящая реплика/);
+ }
+});

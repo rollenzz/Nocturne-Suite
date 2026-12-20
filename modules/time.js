@@ -1,5 +1,7 @@
 const MIN = 60000;
 const HOUR = 60 * MIN;
+// This interval controls empty sends only. The history marker cutoff is independent.
+export const REOPEN_MINUTES = 10;
 export const DEFAULT_TIME = Object.freeze({ enabled: false, history: true, gapHours: 3, maxMarkers: 6, historyLimit: 60 });
 const pad = n => String(n).padStart(2, '0');
 export function parseTimestamp(value, legacyParser) {
@@ -46,6 +48,20 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, setting
     const lastAssistant = rows.filter(x => !x.m.is_user && (x.i !== 0 || users.some(u=>u.i<x.i))).at(-1);
     const valid = x => x && x.ms !== null && x.ms <= now;
     const elapsed = (a,b) => valid(a) && valid(b) && b.ms >= a.ms ? duration(b.ms-a.ms) : 'неизвестно';
+    // coreChat has already excluded a replaced swipe/regeneration target.
+    // A greeting, a future timestamp or an out-of-order clock cannot establish a pause.
+    let followup = null;
+    if (latest && latest === lastAssistant && lastUser && valid(latest) &&
+        (lastUser.ms === null || lastUser.ms <= latest.ms)) {
+        const gap = now - latest.ms;
+        const userGap = valid(lastUser) ? now - lastUser.ms : null;
+        followup = {
+            reopen: gap >= REOPEN_MINUTES * MIN,
+            elapsed: duration(gap),
+            sinceUser: userGap === null ? null : duration(userGap),
+            staleUser: userGap !== null && userGap >= REOPEN_MINUTES * MIN,
+        };
+    }
     const lines = [
         '[NOCTURNE TIME CONTEXT — служебные данные]',
         `Сейчас у пользователя: ${p.date}, ${p.weekday}, ${p.time}, ${p.period} (${p.offset}).`,
@@ -54,13 +70,14 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, setting
     if (latest?.m.is_user) {
         const prevUser = users.at(-2);
         lines[2] = `Текущее входящее сообщение: ${valid(lastUser) ? stamp(lastUser.ms) : 'нет достоверной метки'}.`;
-        lines.push(`Интервал от предыдущего сообщения пользователя до текущего: ${prevUser ? elapsed(prevUser,lastUser) : 'нет предыдущего сообщения в этом чате'}.`);
+        lines.push(`Интервал от предыдущего сообщения пользователя до текущего: ${prevUser ? elapsed(prevUser,lastUser) : 'нет предыдущего сообщения в этом чате'}`);
     } else if (lastUser) {
-        lines.push(`С последней реплики пользователя до текущего момента: ${valid(lastUser) ? duration(now-lastUser.ms) : 'неизвестно'}. Нового пользовательского сообщения в конце истории нет.`);
+        lines.push(`С последней реплики пользователя до текущего момента: ${valid(lastUser) ? duration(now-lastUser.ms) : 'неизвестно'}\nНового пользовательского сообщения в конце истории нет.`);
     } else lines.push('Длительность паузы пользователя неизвестна.');
     if (valid(users[0])) lines.push(`Первое пользовательское сообщение в этом чате: ${localParts(users[0].ms).date}.`);
     if (valid(lastAssistant)) lines.push(`Последняя сохранённая реплика персонажа: ${stamp(lastAssistant.ms)}.`);
-    if (latest?.m.is_user && valid(lastAssistant) && valid(lastUser) && lastAssistant.ms <= lastUser.ms) lines.push(`Между предыдущей репликой персонажа и текущим входящим сообщением: ${elapsed(lastAssistant,lastUser)}.`);
+    if (followup) lines.push(`После последней реплики персонажа прошло ${followup.elapsed}`);
+    if (latest?.m.is_user && valid(lastAssistant) && valid(lastUser) && lastAssistant.ms <= lastUser.ms) lines.push(`Между предыдущей репликой персонажа и текущим входящим сообщением: ${elapsed(lastAssistant,lastUser)}`);
     lines.push('Это справочные метки переписки, не сведения о занятиях, сне, местоположении или причинах молчания. Не делай выводов об этом по времени. Используй данные только по смыслу разговора; не упоминай время без повода.');
     lines.push('[/NOCTURNE TIME CONTEXT]');
     const markers = [];
@@ -76,8 +93,8 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, setting
             if (!newDay && gap<threshold) continue;
             const depth=chat.length-b.i;
             const bp=localParts(b.ms);
-            markers.push({depth,text:`[NOCTURNE TIME MARKER: далее переписка от ${bp.date}, ${bp.weekday}, ${bp.time}; пауза между соседними репликами ${duration(gap)}.]`});
+            markers.push({depth,text:`[NOCTURNE TIME MARKER: далее переписка от ${bp.date}, ${bp.weekday}, ${bp.time}; пауза между соседними репликами ${duration(gap)}]`});
         }
     }
-    return { current:lines.join('\n'), markers:markers.reverse() };
+    return { current:lines.join('\n'), markers:markers.reverse(), followup };
 }

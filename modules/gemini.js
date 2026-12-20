@@ -50,7 +50,7 @@ function asText(m) {
     if (!Array.isArray(m?.content)) return '';
     return m.content.filter(p=>p?.type==='text' && typeof p.text==='string').map(p=>p.text).join('\n');
 }
-const virtual = s => /^\s*\[NOCTURNE:(FOLLOWUP|RESWIPE)\]/.test(s);
+const virtual = s => /^\s*\[NOCTURNE:(FOLLOWUP|RESWIPE|REOPEN)\]/.test(s);
 const hasCore = s => /Что тебе самому хочется ей сейчас сказать\?/i.test(s);
 const hasExample = s => s.includes('вымышленный образец ритма переписки');
 
@@ -87,7 +87,7 @@ export function describeRequest(messages, meta=null) {
     lines.push('Core Lab '+(texts.some(hasCore)?'обнаружен':'не распознан')+' · образец AB '+(exampleAt>=0?sampleTurns+'/14 по ролям':'не найден'));
     const roleNames={user:'вы',assistant:'бот',system:'система'};
     lines.push('Конец · '+messages.slice(-5).map(m=>Object.hasOwn(roleNames,m?.role)?roleNames[m.role]:'…').join(' → '));
-    lines.push((virtual(texts[last])?'Продолжение':'Входящая реплика')+' · '+texts[last].length+' симв.');
+    lines.push((texts[last].trimStart().startsWith('[NOCTURNE:REOPEN]')?'После паузы':virtual(texts[last])?'Продолжение':'Входящая реплика')+' · '+texts[last].length+' симв.');
     const tail = messages.slice(last+1);
     const n = tail.filter(m=>m?.role==='system').length;
     const size = texts.slice(last+1).reduce((a,s)=>a+s.length,0);

@@ -21,8 +21,30 @@ function opening(value){
  const words=clean(value).toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
  return words.length>=3?words.slice(0,3).join(' '):'';
 }
-function buildRequest(job){
- if(job.mode==='normal')return REQUEST;
+// Deliberately separate from FOLLOWUP/RESWIPE: those markers tell older
+// presets to append an immediate afterthought, even on a long pause.
+function afterPause(job,timing){
+ const choices=[
+  'Можешь коротко окликнуть её, если хочется её внимания.',
+  'Можешь написать, что тебе самому сейчас пришло в голову.',
+  'Если это всё ещё интересно, можешь вернуться к вашей общей шутке.',
+ ];
+ const d=job.drafts;
+ const alternative=job.mode==='normal'?'':choices[(d.number+d.count)%choices.length];
+ return [
+  '[NOCTURNE:REOPEN] Служебная отметка паузы. С твоего последнего сообщения прошло '+timing.elapsed,
+  timing.sinceUser?'С её последнего сообщения прошло '+timing.sinceUser:'',
+  'Она ничего нового не присылала. Предыдущий обмен завершён. Ты сам решил написать ей сейчас.',
+  'Её прежние планы могли уже измениться или исполниться. Ты не знаешь, чем она сейчас занята, вернулась ли и в сети ли она. Оставь советы вдогонку и повтор прежнего ответа за кадром.',
+  'Напиши одну реплику, уместную и если она ещё занята, и если уже освободилась. Иногда хватит одного слова.',
+  alternative || 'Можно просто соскучиться, поделиться чем-то своим или вернуться к вашей шутке.',
+  'Без отчёта о паузе, претензий за молчание и служебных пометок.',
+ ].filter(Boolean).join(' ');
+}
+function buildRequest(job,timing){
+ if(timing?.reopen)return afterPause(job,timing);
+ const caution=timing?.staleUser?' С её последнего сообщения прошло '+timing.sinceUser+' Её занятие за это время могло измениться. Не исходи из того, что она всё ещё делает то же самое.':'';
+ if(job.mode==='normal')return REQUEST+caution;
  const d=job.drafts;
  const hints=[
   'Если подходит, подхвати незамеченную деталь разговора.',
@@ -30,7 +52,7 @@ function buildRequest(job){
   'Если подходит, продолжи недосказанную мысль короткой репликой.',
   'Если подходит, вернись к тому, что тебя самого заинтересовало чуть раньше.'
  ];
- return [SWIPE_REQUEST,
+ return [SWIPE_REQUEST+caution,
   d.openings.includes(opening(job.anchor))?'Предыдущая попытка дублировала начало. Оставь уже выраженную мысль за кадром.':'',
   hints[(d.number+d.count*2)%hints.length],
   d.question?'Попробуй обойтись без вопроса.':''
@@ -100,7 +122,7 @@ function same(ctx){
  return sameScope(ctx)&&Array.isArray(ctx.chat)&&ctx.chat.length===job.length&&
   lastMessage(ctx.chat)===job.tail&&(!job.prior||ctx.chat.at(-2)===job.prior);
 }
-export function applyContinuation(ctx,type,coreChat){
+export function applyContinuation(ctx,type,coreChat,timing=null){
  if(!job)return false;
  if(!same(ctx)||(type??'normal')!==job.mode||!isCharacter(lastMessage(coreChat))){
   return skip('изменился чат или режим генерации');
@@ -111,7 +133,8 @@ export function applyContinuation(ctx,type,coreChat){
   return skip('не совпала последняя реплика контекста');
  }
  job.anchor=clean(coreLast.mes);
- job.request=buildRequest(job);
+ job.request=buildRequest(job,timing);
+ job.pause=timing?(timing.reopen?' После паузы · ':' Вдогонку · ')+timing.elapsed:'';
  job.drafts={count:job.drafts.count};
  job.armed=true;return true;
 }
@@ -121,7 +144,7 @@ export function finalizeContinuation(ctx,data,dryRun=false){
  if(!job.armed||!Array.isArray(data?.prompt))return skip('нет подготовленного контекста Chat Completion');
  data.prompt=[...data.prompt,{role:'user',content:job.request}];
  job.applied=true;
- diagnostic=labels[job.mode]+': служебный ход добавлен в конец запроса.';
+ diagnostic=labels[job.mode]+': служебный ход добавлен в конец запроса.'+job.pause;
  return true;
 }
 export function verifyContinuation(ctx,data){
@@ -130,7 +153,7 @@ export function verifyContinuation(ctx,data){
  const messages=data?.messages;
  const verified=Array.isArray(messages)&&messages.at(-1)?.role==='user'&&textPart(messages.at(-1))===job.request;
  job.checked=true;
- diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Проанализировано черновиков: '+job.drafts.count+'. Предыдущая реплика: '+anchorStatus(messages,job.anchor)+'.':': итоговый пользовательский ход не подтверждён в клиентском запросе.');
+ diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Проанализировано черновиков: '+job.drafts.count+'. Предыдущая реплика: '+anchorStatus(messages,job.anchor)+'.'+job.pause:': итоговый пользовательский ход не подтверждён в клиентском запросе.');
  return verified;
 }
 export function followupDiagnostic(){return diagnostic;}

@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {followupDiagnostic} from '../modules/continuation.js';
 import {setChatAllowed} from '../modules/scope.js';
 const prompts={other:{value:'unrelated'}};
 const handlers={};
-const ctx={extensionSettings:{nocturne_suite:{time:{enabled:true,characters:['sylus.png']}}},characters:[{name:'Сайлас',avatar:'sylus.png'},{name:'Other',avatar:'other.png'}],chatId:'test',saveSettingsDebounced(){},characterId:0,mainApi:'openai',extensionPrompts:prompts,chat:[],eventTypes:{GENERATION_STARTED:'started',CHAT_CHANGED:'changed',MAIN_API_CHANGED:'api',APP_READY:'ready'},eventSource:{on:(n,fn)=>{(handlers[n]??=[]).push(fn)}},setExtensionPrompt:(key,value,position,depth,scan,role)=>{prompts[key]={value,position,depth,scan,role};}};
+const ctx={extensionSettings:{nocturne_suite:{time:{enabled:true,characters:['sylus.png']}}},characters:[{name:'Сайлас',avatar:'sylus.png'},{name:'Other',avatar:'other.png'}],chatId:'test',saveSettingsDebounced(){},characterId:0,mainApi:'openai',extensionPrompts:prompts,chat:[],eventTypes:{GENERATION_STARTED:'started',GENERATE_AFTER_DATA:'after',CHAT_COMPLETION_SETTINGS_READY:'request',GENERATION_ENDED:'end',CHAT_CHANGED:'changed',MAIN_API_CHANGED:'api',APP_READY:'ready'},eventSource:{on:(n,fn)=>{(handlers[n]??=[]).push(fn)}},setExtensionPrompt:(key,value,position,depth,scan,role)=>{prompts[key]={value,position,depth,scan,role};}};
 globalThis.SillyTavern={getContext:()=>ctx};
 globalThis.document={readyState:'complete',body:{classList:{remove(){}}},addEventListener(){},getElementById:()=>null,querySelector:()=>null};
 globalThis.window={addEventListener(){}};
@@ -50,4 +51,48 @@ test('Flash promotes active Nocturne instructions, leaves history and other exte
  }
  ctx.chatId='not-enabled';await hook(chat,8000,()=>{},'normal');
  assert.deepEqual(Object.keys(prompts),['other']);
+});
+
+test('empty send, swipe and regenerate share the delivered turn across midnight on Vertex',async t=>{
+ const instant=Date.parse('2026-03-05T00:40:00+03:00');
+ t.mock.method(Date,'now',()=>instant);
+ const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
+ ctx.chatId='test';
+ ctx.chatCompletionSettings={chat_completion_source:'vertexai',vertexai_model:'gemini-3.6-flash',use_sysprompt:true};
+ const s=ctx.extensionSettings.nocturne_suite;
+ s.music.enabled=false;s.calendar={};s.time.enabled=true;s.time.history=false;
+ const run=async(mode,gap)=>{
+  const tail=[{is_user:true,send_date:instant-51*60000,mes:'old'},
+   {is_user:false,send_date:instant-gap,mes:'delivered'}];
+  ctx.chat=[...tail];
+  if(mode!=='normal')ctx.chat.push({is_user:false,send_date:instant-1000,mes:'discarded',swipe_id:2,swipes:['discarded']});
+  emit('started',mode,{},false);
+  if(mode==='regenerate')ctx.chat.pop();
+  const saved=structuredClone(ctx.chat);
+  await hook(tail.map((m,index)=>({...m,index})),8000,()=>{},mode);
+  const data={prompt:[{role:'assistant',content:'delivered'}]};
+  emit('after',data,false);
+  emit('request',{messages:data.prompt,type:mode,...ctx.chatCompletionSettings,model:'gemini-3.6-flash'});
+  emit('end');
+  assert.equal(data.prompt.length,2);
+  assert.equal(data.prompt.at(-1).role,'user');
+  assert.deepEqual(ctx.chat,saved);
+  return data.prompt.at(-1).content;
+ };
+ for(const mode of ['normal','swipe','regenerate']){
+  const content=await run(mode,26*60000);
+  assert.match(content,/^\[NOCTURNE:REOPEN\]/);
+  assert.match(content,/26 мин\./);assert.match(content,/51 мин\./);
+  assert.doesNotMatch(content,/FOLLOWUP|RESWIPE|дописать следом|discarded|delivered|old/);
+  assert.match(followupDiagnostic(),/подтверждён.*После паузы · 26 мин\./);
+  const short=await run(mode,30*1000);
+  assert.match(short,/^\[NOCTURNE:(FOLLOWUP|RESWIPE)\]/);
+  assert.match(short,/51 мин\./);
+  assert.match(followupDiagnostic(),/Вдогонку/);
+ }
+ s.time.enabled=false;
+ assert.doesNotMatch(await run('normal',26*60000),/REOPEN|мин\./);
+ s.time.enabled=true;s.time.characters=[];
+ assert.doesNotMatch(await run('swipe',26*60000),/REOPEN|мин\./);
+ s.time.characters=['sylus.png'];
 });

@@ -16,3 +16,26 @@ test('history disabled and bounded',()=>{const rows=Array.from({length:30},(_,i)
 test('read-only input',()=>{const rows=Object.freeze([Object.freeze(msg(true,now-1000))]);buildTimeContext(rows,opt);assert.equal(rows[0].mes,'test');});
 test('legacy parser and epoch formats',()=>{assert.equal(parseTimestamp(String(now)),now);assert.equal(parseTimestamp('old',()=>({isValid:()=>true,valueOf:()=>now})),now);assert.equal(parseTimestamp('bad'),null);assert.equal(duration(-1),'неизвестно');});
 test('empty chat',()=>assert.match(buildTimeContext([],opt).current,/Длительность паузы пользователя неизвестна/));
+test('empty send uses the delivered character timestamp at the exact ten minute boundary',()=>{
+ for (const gap of [0,599999,600000,3600000,86400000]){
+  const rows=[msg(true,now-gap-1200000),msg(false,now-gap),msg(true,now,{is_system:true})];
+  const r=buildTimeContext(rows,{now,settings:{history:false}});
+  assert.equal(r.followup.reopen,gap>=600000);
+  assert.equal(r.followup.elapsed,duration(gap));
+  assert.equal(r.followup.sinceUser,duration(gap+1200000));
+  assert.equal(r.followup.staleUser,true);
+  assert.equal(r.markers.length,0);
+  assert.doesNotMatch(r.current,/мин\.\./);
+ }
+});
+test('a clock anomaly, greeting or real inbound message never triggers a timed reopening',()=>{
+ for(const rows of [
+  [msg(false,now-3600000)],[msg(true,now-3600000),msg(false,'bad')],
+  [msg(true,now-3600000),msg(false,now+60000)],
+  [msg(true,now-30000),msg(false,now-3600000)],
+  [msg(true,now-3600000),msg(false,now-1800000),msg(true,now)]
+ ])assert.equal(buildTimeContext(rows,opt).followup,null);
+ const legacyParser=()=>({isValid:()=>true,valueOf:()=>now-660000});
+ const f=buildTimeContext([msg(true,null),msg(false,'legacy')],{now,legacyParser}).followup;
+ assert.equal(f.reopen,true);assert.equal(f.sinceUser,null);
+});

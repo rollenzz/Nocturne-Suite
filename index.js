@@ -6,7 +6,7 @@ import {initTheme,refreshTheme} from './modules/theme.js';
 import {applyContinuation,clearContinuation,beginContinuation,finalizeContinuation,verifyContinuation,followupDiagnostic} from './modules/continuation.js';
 import {applyStickers,clearStickers} from './modules/stickers.js';
 import {applyCalendar,clearCalendar} from './modules/calendar.js';
-import { DEFAULT_TIME, buildTimeContext } from './modules/time.js';
+import { DEFAULT_TIME, REOPEN_MINUTES, buildTimeContext } from './modules/time.js';
 const KEY='nocturne_suite';
 const PREFIX='nocturne_suite_time_';
 const CURRENT=PREFIX+'current';
@@ -45,13 +45,15 @@ function applyTime(ctx,chat,type) {
     ctx.setExtensionPrompt(CURRENT,data.current,1,0,false,0);
     for(const m of data.markers) ctx.setExtensionPrompt(PREFIX+'depth_'+m.depth,m.text,1,m.depth,false,0);
     updatePreview(data,'Последняя фактическая инъекция (до сборки API-запроса)');
+    return data.followup;
 }
 function clearSuite(ctx=context()){clearTime(ctx);clearCalendar(ctx);clearStickers(ctx);clearMusic(ctx);clearContinuation(ctx);}
 globalThis.nocturneSuiteGenerationInterceptor=async function(chat, _contextSize, _abort, type) {
     const ctx=context(),id=chatIdentity(ctx),rev=scopeRevision();
     const valid=()=>suiteActive(context())&&chatIdentity(context())===id&&scopeRevision()===rev;
     if(!valid()){clearSuite(ctx);return;}
-    try { applyTime(ctx,chat,type); }
+    let timing=null;
+    try { timing=applyTime(ctx,chat,type); }
     catch(e) { clearTime(ctx); console.warn('[Nocturne] Time Awareness skipped:',e); }
     try { applyCalendar(ctx,type); } catch(e) {clearCalendar(ctx);console.warn('[Nocturne] Calendar skipped:',e);}
     try { await applyStickers(ctx,type,chat); } catch(e) {clearStickers(ctx);console.warn('[Nocturne] Stickers skipped:',e);}
@@ -60,7 +62,7 @@ globalThis.nocturneSuiteGenerationInterceptor=async function(chat, _contextSize,
     if(!valid()){clearSuite(context());return;}
     try { placeCurrentBlocks(context(),type,chat); }
     catch { console.warn('[Nocturne] Keeping default prompt positions.'); }
-    try { applyContinuation(ctx,type,chat); } catch(e) {clearContinuation(ctx);console.warn('[Nocturne] Follow-up skipped:',e);}
+    try { applyContinuation(ctx,type,chat,timing && active(ctx) ? timing : null); } catch(e) {clearContinuation(ctx);console.warn('[Nocturne] Follow-up skipped:',e);}
 };
 let reportRevision=0;
 function showRequest(text=''){
@@ -104,7 +106,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.7.0-beta.6</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.7.0-beta.7</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Gemini Flash</h4>
     <button type="button" class="menu_button" data-noc="request-check" style="width:100%;margin:5px 0">Разобрать последний запрос</button>
     <div data-noc="request-output" role="status" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;padding:10px 0;font-size:.92em"></div>
@@ -112,7 +114,7 @@ function mount() {
     <h4>Time Awareness</h4><label class="checkbox_label"><input type="checkbox" data-noc="enabled"> Включить временной контекст</label>
     <div data-noc="character"></div><label class="checkbox_label"><input type="checkbox" data-noc="bind"> Передавать время для этой карточки в разрешённых чатах</label>
     <label class="checkbox_label"><input type="checkbox" data-noc="history"> Разметка смены дней и пауз от 3 часов</label>
-    <small data-noc="status"></small><h4>Продолжение переписки</h4><small data-noc="followup-status" role="status"></small><div><button type="button" class="menu_button" data-noc="check">Проверить контекст без API</button></div>
+    <small data-noc="status"></small><h4>Продолжение переписки</h4><small>Если время включено, через ${REOPEN_MINUTES} минут после реплики персонажа пустая отправка просит его написать первым после паузы. До этого он может дописать вдогонку.</small><br><small data-noc="followup-status" role="status"></small><div><button type="button" class="menu_button" data-noc="check">Проверить контекст без API</button></div>
     <details><summary data-noc="preview-title">Диагностика</summary><pre data-noc="preview" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto">Нет активной инъекции.</pre></details>
     <details data-noc="reasoning-probe"><summary>Диагностика DeepSeek</summary><small>Одноразово читает копию ответа текущего запроса Tavern. Не сохраняет и не отправляет данные дополнительно. Включай перед новым свайпом; streaming должен быть выключен.</small><button type="button" class="menu_button" data-noc="probe-start">Проверить следующий ответ DeepSeek</button><button type="button" class="menu_button" data-noc="probe-cancel">Очистить / отменить</button><pre data-noc="probe-result" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto">Нет проверки.</pre></details><small>Время берётся с устройства и из меток чата. Проверка продолжения показывает данные до преобразования на сервере Таверны.</small></div></div>`;
     parent.append(el);
@@ -160,6 +162,6 @@ function init(){
     on('APP_READY',()=>{mount();refreshPanel();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.7.0-beta.6 loaded');
+    console.info('[Nocturne] Suite 0.7.0-beta.7 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
