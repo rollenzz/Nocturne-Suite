@@ -74,3 +74,28 @@ test('footer uses independent grid tracks and respects reduced motion',()=>{
  assert.ok(css.includes('@media (prefers-reduced-motion:no-preference)'));
  assert.doesNotMatch(css,/--noc-swipe-top|noc-in-right|noc-in-left/);
 });
+test('swiping preserves the host slide clock even with avatars hidden',()=>{
+ const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
+ const rule=selector=>css.split('}').find(x=>x.includes(selector+'{'));
+ const hidden=rule('>.mesAvatarWrapper.slide');
+ assert.match(hidden,/display:block!important;position:absolute!important/);
+ assert.match(hidden,/visibility:hidden!important;pointer-events:none!important/);
+ const clock=rule('#chat.noc-ios .mes>:is(.mesAvatarWrapper,.mes_block).slide');
+ assert.match(clock,/animation-name:slide!important/);
+ assert.match(clock,/animation-duration:var\(--noc-phase,1ms\)!important/);
+ assert.match(clock,/transform:none!important/);
+ assert.match(rule('.mes.last_mes[is_user="false"]:not(.noc-swipe-docked)>.mes_block>.noc-message-time'),/min-height:34px/);
+});
+test('only the chosen bubble moves, with bounded directional offsets on both legs',()=>{
+ const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
+ const motion=css.slice(css.indexOf('@media (prefers-reduced-motion:no-preference)'),css.indexOf('@keyframes noc-swipe-out'));
+ for(const [zero,leg,offset,limit] of [['start','out','end',8],['end','in','start',12]]){
+  const phase=motion.split('@container style(--slide-mes-x-'+zero+': 0px){')[1]?.split('}')[0];
+  assert.ok(phase?.includes('--noc-turn:noc-swipe-'+leg));
+  assert.ok(phase.includes('var(--slide-mes-x-duration,125ms)'));
+  assert.ok(css.includes('clamp(-'+limit+'px,var(--slide-mes-x-'+offset+',0px),'+limit+'px)'));
+ }
+ assert.ok(motion.includes('.noc-ios-motion .mes[is_user="false"]'));
+ assert.ok(motion.includes(':not(.mes:has(>.mes_block.slide)~.mes)>.mes_block.slide>.mes_text'));
+ assert.doesNotMatch(motion,/swipeRightBlock|swipes-counter|noc-message-time/);
+});

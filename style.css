@@ -344,7 +344,49 @@ body.noc-ios-active #send_but{color:#dfb7ba!important}
 }
 #chat.noc-ios .mes[is_user="false"]:not(.noc-swipe-docked)>.swipeRightBlock>*{pointer-events:none!important}
 
-/* Animate only the new bubble. Its layout and the native swipe slide stay independent. */
+/* Tavern waits for the first direct child's CSS animation named "slide".
+   Keep that clock alive even with avatars off. Do not remove the animation
+   or let a full-width transform move the footer and neighbouring messages. */
+#chat.noc-ios:not(.noc-ios-avatars) .mes[is_user]:not([is_system="true"]):not(.smallSysMes)>.mesAvatarWrapper.slide{
+ display:block!important;position:absolute!important;inset:0 auto auto 0!important;
+ width:0!important;height:0!important;min-width:0!important;min-height:0!important;
+ margin:0!important;padding:0!important;overflow:hidden!important;
+ visibility:hidden!important;pointer-events:none!important;
+}
+#chat.noc-ios .mes>:is(.mesAvatarWrapper,.mes_block).slide{
+ animation-name:slide!important;animation-duration:var(--noc-phase,1ms)!important;
+ transform:none!important;will-change:auto!important;
+}
+@media (prefers-reduced-motion:no-preference){
+ /* Tavern sets exactly one endpoint to 0px on each leg. Both clocks
+    follow its shorter timing on rapid swipes, below its 2x timeout. */
+ @container style(--slide-mes-x-start: 0px){
+  #chat.noc-ios.noc-ios-motion .mes>:is(.mesAvatarWrapper,.mes_block).slide{
+   --noc-phase:min(95ms, var(--slide-mes-x-duration,125ms));
+   --noc-turn:noc-swipe-out;--noc-curve:cubic-bezier(.42,0,.8,.55);
+  }
+ }
+ @container style(--slide-mes-x-end: 0px){
+  #chat.noc-ios.noc-ios-motion .mes>:is(.mesAvatarWrapper,.mes_block).slide{
+   --noc-phase:min(185ms, calc(var(--slide-mes-x-duration,125ms) * 1.35));
+   --noc-turn:noc-swipe-in;--noc-curve:cubic-bezier(.18,.75,.22,1);
+  }
+ }
+ /* Tavern marks later messages too when switching a variant in history. */
+ #chat.noc-ios.noc-ios-motion .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes):not(.mes:has(>.mes_block.slide)~.mes)>.mes_block.slide>.mes_text:not(:has(.edit_textarea)){
+  animation:var(--noc-turn,none) var(--noc-phase,1ms) var(--noc-curve,ease) both!important;
+ }
+}
+@keyframes noc-swipe-out{
+ from{opacity:1;transform:translateX(0)}
+ to{opacity:.12;transform:translateX(clamp(-8px,var(--slide-mes-x-end,0px),8px))}
+}
+@keyframes noc-swipe-in{
+ from{opacity:.12;transform:translateX(clamp(-12px,var(--slide-mes-x-start,0px),12px))}
+ to{opacity:1;transform:translateX(0)}
+}
+
+/* New messages rise independently of swipe transitions. */
 @media (prefers-reduced-motion:no-preference){
  #chat.noc-ios.noc-ios-motion .mes.noc-arriving[is_user]>.mes_block>.mes_text:not(:has(.edit_textarea)){
   animation:noc-rise 340ms cubic-bezier(.22,.74,.24,1) backwards;
@@ -478,6 +520,11 @@ body.noc-ios-active #rightSendForm>#mes_stop>i{
  border-radius:3px!important;background:currentColor!important;margin:0!important;padding:0!important;
 }
 body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
+/* Keep the time on its 34px line while the swipe controls are hidden. */
+#chat.noc-ios.noc-ios-timestamps.noc-generating .mes.last_mes[is_user="false"]:not(.noc-swipe-docked)>.mes_block>.noc-message-time{
+ display:flex!important;align-items:center!important;min-height:34px!important;
+ margin:0 10px 0 4px!important;
+}
 /* The intermediate 2/1 counter is not a valid swipe selection. */
 #chat.noc-ios.noc-generating .mes[is_user="false"]>:is(.swipe_left,.swipeRightBlock){
  visibility:hidden!important;pointer-events:none!important;
