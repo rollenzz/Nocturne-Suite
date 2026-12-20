@@ -1,3 +1,4 @@
+import {clean,opening,draftProfile,attachCue} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Empty Send and regeneration of its reply share a virtual user turn.
 // Only the assembled request is changed. Nothing is written to chat history.
@@ -7,38 +8,21 @@ const CONTEXT_RULE='Твоё последнее сообщение уже дос
 export const REQUEST='[NOCTURNE:FOLLOWUP] '+CONTEXT_RULE;
 export const SWIPE_REQUEST='[NOCTURNE:RESWIPE] '+CONTEXT_RULE;
 
-// Keep discarded text out of the virtual user turn. Only local features survive.
-function clean(value){
- return typeof value==='string'?value.replace(/^[\s\S]*?<\/think>/i,'').replace(/\s+/g,' ').trim():'';
-}
-function draftProfile(row){
- const variants=Array.isArray(row.swipes)?row.swipes.slice(-12):[];
- const drafts=[...new Set([...variants,row.mes].map(clean).filter(x=>x&&x!=='...').reverse())].slice(0,5);
- return {count:drafts.length,question:drafts.some(x=>x.includes('?')),
-  openings:drafts.map(opening).filter(Boolean),number:Number.isSafeInteger(row.swipe_id)?Math.max(0,row.swipe_id):drafts.length};
-}
-function opening(value){
- const words=clean(value).toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
- return words.length>=3?words.slice(0,3).join(' '):'';
-}
-// Deliberately separate from FOLLOWUP/RESWIPE: those markers tell older
-// presets to append an immediate afterthought, even on a long pause.
 function afterPause(job,timing){
- const choices=[
-  'Можешь коротко окликнуть её, если хочется её внимания.',
-  'Можешь написать, что тебе самому сейчас пришло в голову.',
-  'Если это всё ещё интересно, можешь вернуться к вашей общей шутке.',
- ];
  const d=job.drafts;
- const alternative=job.mode==='normal'?'':choices[(d.number+d.count)%choices.length];
+ const retry=job.mode!=='normal';
  return [
-  '[NOCTURNE:REOPEN] Служебная отметка паузы. С твоего последнего сообщения прошло '+timing.elapsed,
-  timing.sinceUser?'С её последнего сообщения прошло '+timing.sinceUser:'',
-  'Она ничего нового не присылала. Предыдущий обмен завершён. Ты сам решил написать ей сейчас.',
-  'Её прежние планы могли уже измениться или исполниться. Ты не знаешь, чем она сейчас занята, вернулась ли и в сети ли она. Оставь советы вдогонку и повтор прежнего ответа за кадром.',
-  'Напиши одну реплику, уместную и если она ещё занята, и если уже освободилась. Иногда хватит одного слова.',
-  alternative || 'Можно просто соскучиться, поделиться чем-то своим или вернуться к вашей шутке.',
-  'Без отчёта о паузе, претензий за молчание и служебных пометок.',
+  '[NOCTURNE:REOPEN] Ты сам открыл вашу переписку. После твоей реплики прошло '+timing.elapsed,
+  timing.sinceUser?'После её реплики прошло '+timing.sinceUser:'',
+  'Нового сообщения от неё нет. Предыдущий обмен закончен. Напиши первым о том, что тебе самому захотелось разделить с ней сейчас.',
+  'Молчание ничего не сообщает о ней. Оставь за кадром версии о её занятиях, статусе и причинах паузы, проверки, советы вдогонку и подсчёт минут.',
+  retry&&(d.guess||d.repeated||d.question||d.advice)
+   ? 'Отпусти последнюю бытовую тему и прежние шутки. Начни со своей стороны, без вопроса о том, где она и чем занята.'
+   : 'Можно просто позвать её или поделиться своей мыслью. Одного слова порой достаточно.',
+  retry&&d.repeated?(d.latestQuestion?'Скажи прямо, чего тебе сейчас захотелось. Одной фразы достаточно.':
+   d.latestGuess?'Начни с себя. Можно поделиться тем, что сейчас тебя занимает, не упоминая её планы.':
+   'Выбери другую тему из своей жизни. Не пересказывай привычный распорядок дня.'):'',
+  'Отправь только само сообщение.'
  ].filter(Boolean).join(' ');
 }
 function buildRequest(job,timing){
@@ -46,16 +30,10 @@ function buildRequest(job,timing){
  const caution=timing?.staleUser?' С её последнего сообщения прошло '+timing.sinceUser+' Её занятие за это время могло измениться. Не исходи из того, что она всё ещё делает то же самое.':'';
  if(job.mode==='normal')return REQUEST+caution;
  const d=job.drafts;
- const hints=[
-  'Если подходит, подхвати незамеченную деталь разговора.',
-  'Если подходит, добавь собственную реакцию от первого лица.',
-  'Если подходит, продолжи недосказанную мысль короткой репликой.',
-  'Если подходит, вернись к тому, что тебя самого заинтересовало чуть раньше.'
- ];
  return [SWIPE_REQUEST+caution,
   d.openings.includes(opening(job.anchor))?'Предыдущая попытка дублировала начало. Оставь уже выраженную мысль за кадром.':'',
-  hints[(d.number+d.count*2)%hints.length],
-  d.question?'Попробуй обойтись без вопроса.':''
+  d.question?'Попробуй обойтись без вопроса.':'',
+  d.repeated?'Отпусти повторяющуюся деталь. Добавь то, о чём сам ещё не говорил.':''
  ].filter(Boolean).join(' ');
 }
 function textPart(message){
@@ -82,7 +60,7 @@ export function continuationPrompt(history,type){
 }
 export function clearContinuation(ctx,reason='reset'){
  if(reason==='ended'){
-  if(job&&!job.checked)diagnostic=labels[job.mode]+': сборка запроса завершилась без проверки параметров API.';
+  if(job&&!job.ordinary&&!job.checked)diagnostic=labels[job.mode]+': сборка запроса завершилась без проверки параметров API.';
  }else if(reason==='stopped'){
   if(job)diagnostic=labels[job.mode]+': генерация остановлена.';
  }else diagnostic=idle;
@@ -103,7 +81,15 @@ export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
  if(mode==='normal'){
   if(input.trim()!==''||!continuationPrompt(ctx.chat,mode))return skip('обычный ответ');
  }else if(mode==='swipe'||mode==='regenerate'){
-  if(!isCharacter(last)||!isCharacter(previous))return skip('замена обычного ответа');
+  if(!isCharacter(last)||!previous||previous.is_system||typeof previous.is_user!=='boolean')return skip('замена обычного ответа');
+  if(previous.is_user){
+   // Snapshot before ST removes a regeneration target. This is never a virtual user turn.
+   job={id,revision:scopeRevision(),mode,length:ctx.chat.length-(mode==='regenerate'?1:0),
+    tail:mode==='regenerate'?previous:last,prior:mode==='swipe'?previous:null,
+    ordinary:true,drafts:draftProfile(last)};
+   diagnostic='Другой вариант ответа на сообщение.';
+   return false;
+  }
  }else return skip('другой режим генерации');
  // GENERATION_STARTED sees the target. Before interception ST removes it from
  // live chat for regenerate, but only from coreChat for swipe.
@@ -124,14 +110,16 @@ function same(ctx){
 }
 export function applyContinuation(ctx,type,coreChat,timing=null){
  if(!job)return false;
- if(!same(ctx)||(type??'normal')!==job.mode||!isCharacter(lastMessage(coreChat))){
+ const coreLast=lastMessage(coreChat);
+ const validTail=job.ordinary?coreLast?.is_user===true&&!coreLast.is_system:isCharacter(coreLast);
+ if(!same(ctx)||(type??'normal')!==job.mode||!validTail){
   return skip('изменился чат или режим генерации');
  }
  const expectedIndex=ctx.chat.filter(m=>!m.is_system).length-1-(job.mode==='swipe'?1:0);
- const coreLast=lastMessage(coreChat);
  if(Number.isInteger(coreLast.index)&&coreLast.index!==expectedIndex){
   return skip('не совпала последняя реплика контекста');
  }
+ if(job.ordinary){job.armed=true;return false;}
  job.anchor=clean(coreLast.mes);
  job.request=buildRequest(job,timing);
  job.pause=timing?(timing.reopen?' После паузы · ':' Вдогонку · ')+timing.elapsed:'';
@@ -142,6 +130,12 @@ export function finalizeContinuation(ctx,data,dryRun=false){
  if(dryRun||!job||job.applied)return false;
  if(!same(ctx))return skip('изменился чат или контекст');
  if(!job.armed||!Array.isArray(data?.prompt))return skip('нет подготовленного контекста Chat Completion');
+ if(job.ordinary){
+  const applied=attachCue(data,job.drafts);
+  diagnostic=applied?'Обычный ответ · учтены варианты без передачи их текста.':'Обычный ответ · нет блока Evening 2.';
+  job=null;
+  return false;
+ }
  data.prompt=[...data.prompt,{role:'user',content:job.request}];
  job.applied=true;
  diagnostic=labels[job.mode]+': служебный ход добавлен в конец запроса.'+job.pause;

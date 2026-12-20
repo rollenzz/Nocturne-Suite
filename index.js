@@ -1,3 +1,4 @@
+import {protectFlash,showPrefix} from './modules/flash-prefix.js';
 import {placeCurrentBlocks,liveReport,savedReport} from './modules/gemini.js';
 import {suiteActive,chatIdentity,scopeRevision,filterMemoryLore} from './modules/scope.js';
 import {initMusic,applyMusic,clearMusic} from './modules/music.js';
@@ -93,6 +94,7 @@ function updateFollowupStatus(){const el=document.querySelector('[data-noc="foll
 function refreshPanel() {
     updateFollowupStatus();
     const el=document.getElementById(PANEL); if(!el)return;
+    showPrefix(context(),el);
     const ctx=context(), s=settings(ctx), c=character(ctx);
     el.querySelector('[data-noc="enabled"]').checked=s.enabled;
     el.querySelector('[data-noc="history"]').checked=s.history;
@@ -106,8 +108,10 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.7.0-beta.7</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.8.0</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Gemini Flash</h4>
+    <div data-noc="prefix-warning" hidden><span style="display:block;font-size:.95em;line-height:1.45"></span>
+    <button type="button" class="menu_button" style="width:100%" >Очистить только &lt;think&gt;</button></div>
     <button type="button" class="menu_button" data-noc="request-check" style="width:100%;margin:5px 0">Разобрать последний запрос</button>
     <div data-noc="request-output" role="status" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;padding:10px 0;font-size:.92em"></div>
     <small>Без вызова модели. Видны роли, размеры и расположение блоков на стороне Tavern. Сохраняется одна разбивка на сообщение для всех его свайпов.</small>
@@ -147,12 +151,15 @@ function init(){
     window.addEventListener('nocturne:scope-changed',()=>{showRequest();clearSuite();cancelReasoningProbe();const p=document.querySelector('[data-noc="probe-result"]');if(p)p.textContent='Нет проверки.';refreshPanel();updatePreview(null,'Диагностика');});
     on('GENERATION_STARTED',(type,options,dryRun)=>{clearTime();clearCalendar();clearStickers();clearMusic();if(!dryRun)beginContinuation(context(),type,options,false,document.querySelector('#send_textarea')?.value??'');updateFollowupStatus();});
     on('GENERATE_AFTER_DATA',(data,dryRun)=>{if(suiteActive(context()))finalizeContinuation(context(),data,dryRun);updateFollowupStatus();});
-    on('CHAT_COMPLETION_SETTINGS_READY',data=>{if(suiteActive(context()))verifyContinuation(context(),data);updateFollowupStatus();});
     on('CHAT_COMPLETION_SETTINGS_READY',data=>{
         if(!suiteActive(context()))return;
         try{
+            const prefix=protectFlash(context(),data);
+            verifyContinuation(context(),data);
+            updateFollowupStatus();
+            showPrefix(context(),document.getElementById(PANEL));
             const report=liveReport(data);
-            if(report)showRequest('Клиентский запрос · до конвертации\n'+report);
+            if(report)showRequest(['Клиентский запрос · до конвертации',prefix,report].filter(Boolean).join('\n'));
         }catch{showRequest('Разбор недоступен.');}
     });
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'ended');updateFollowupStatus();});
@@ -160,8 +167,13 @@ function init(){
     on('CHAT_CHANGED',()=>{showRequest();cancelReasoningProbe();const p=document.querySelector('[data-noc="probe-result"]');if(p)p.textContent='Нет проверки.';clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context());refreshPanel();updatePreview(null,'Диагностика');});
     for(const event of ['MAIN_API_CHANGED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,()=>{showRequest();clearSuite();refreshPanel();updatePreview(null,'Диагностика');});
     on('APP_READY',()=>{mount();refreshPanel();});
+    const syncPrefix=()=>showPrefix(context(),document.getElementById(PANEL));
+    on('CONNECTION_PROFILE_LOADED',syncPrefix);
+    on('CONNECTION_PROFILE_UPDATED',syncPrefix);
+    on('SETTINGS_UPDATED',syncPrefix);
+    document.addEventListener('input',e=>{if(e.target?.id==='start_reply_with')syncPrefix();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.7.0-beta.7 loaded');
+    console.info('[Nocturne] Suite 0.8.0 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
