@@ -1,4 +1,4 @@
-// Current instructions belong beside Main. Dated history markers belong in history.
+// Current instructions belong beside Main. Calendar summaries contain fixed vocabulary only.
 // Positions in SillyTavern: IN_PROMPT=0, IN_CHAT=1, role SYSTEM=0.
 const blocks = [
     ['time_current', 'TIME CONTEXT', 'время'],
@@ -93,7 +93,11 @@ export function describeRequest(messages, meta=null) {
     const size = texts.slice(last+1).reduce((a,s)=>a+s.length,0);
     lines.push(tail.length?'После неё · '+tail.length+' (системных '+n+') · '+size+' симв.':'После неё блоков нет.');
     if (texts[last-1]?.includes('[NOCTURNE TIME MARKER:')||texts[last-1]?.includes('Дата переписки · ')) lines.push('Перед репликой есть метка времени.');
-    if (texts.some(t=>t.includes('[NOCTURNE CALENDAR CONTEXT')&&t.includes('По расписанию уже закончилось ['))) lines.push('В графике учтены завершённые интервалы.');
+    const work=texts.some((t,i)=>messages[i]?.role==='system'&&t.includes('По графику собеседницы рабочее время уже закончилось в '));
+    const ended=texts.some(t=>t.includes('[NOCTURNE CALENDAR CONTEXT')&&t.includes('По расписанию уже закончилось ['));
+    if(work)lines.push('График · конец рабочего дня передан в системном блоке.');
+    else if(ended)lines.push('В графике учтены завершённые интервалы.');
+    else lines.push('График · завершённые интервалы в этой сборке не обнаружены.');
     for (const [i,list] of buckets.entries()) {
         if (list.length) lines.push(labels[i]+' — '+list.join(', '));
     }

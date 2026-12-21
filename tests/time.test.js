@@ -87,5 +87,5 @@ test('bounded anchor budget is independent of midnight transitions and ordinary 
 test('history dates retain calendar anchors without technical bracketed labels',()=>{
  const x=buildTimeContext([msg(true,now-90000000,{mes:'сегодня'}),msg(false,now)],opt);
  assert.equal(x.markers.length,2);
- for(const m of x.markers){assert.doesNotMatch(m.text,/NOCTURNE|TIME MARKER/);assert.match(m.text,/^Дата переписки · /);}
+ for(const m of x.markers){assert.doesNotMatch(m.text,/NOCTURNE|TIME MARKER/);assert.doesNotMatch(m.text,/Дата переписки/);}
 });

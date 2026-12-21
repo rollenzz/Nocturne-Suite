@@ -5,7 +5,7 @@ import {followupDiagnostic} from '../modules/continuation.js';
 import {setChatAllowed} from '../modules/scope.js';
 const prompts={other:{value:'unrelated'}};
 const handlers={};
-const ctx={extensionSettings:{nocturne_suite:{time:{enabled:true,characters:['sylus.png']}}},characters:[{name:'Сайлас',avatar:'sylus.png'},{name:'Other',avatar:'other.png'}],chatId:'test',saveSettingsDebounced(){},characterId:0,mainApi:'openai',extensionPrompts:prompts,chat:[],eventTypes:{GENERATION_STARTED:'started',GENERATE_AFTER_DATA:'after',CHAT_COMPLETION_SETTINGS_READY:'request',GENERATION_ENDED:'end',CHAT_CHANGED:'changed',MAIN_API_CHANGED:'api',APP_READY:'ready'},eventSource:{on:(n,fn)=>{(handlers[n]??=[]).push(fn)}},setExtensionPrompt:(key,value,position,depth,scan,role)=>{prompts[key]={value,position,depth,scan,role};}};
+const ctx={extensionSettings:{nocturne_suite:{time:{enabled:true,characters:['sylus.png']}}},characters:[{name:'Сайлас',avatar:'sylus.png'},{name:'Other',avatar:'other.png'}],chatId:'test',saveSettingsDebounced(){},characterId:0,mainApi:'openai',extensionPrompts:prompts,chat:[],eventTypes:{MESSAGE_RECEIVED:'received',GENERATION_STARTED:'started',GENERATE_AFTER_DATA:'after',CHAT_COMPLETION_SETTINGS_READY:'request',GENERATION_ENDED:'end',CHAT_CHANGED:'changed',MAIN_API_CHANGED:'api',APP_READY:'ready'},eventSource:{on:(n,fn)=>{(handlers[n]??=[]).push(fn)}},setExtensionPrompt:(key,value,position,depth,scan,role)=>{prompts[key]={value,position,depth,scan,role};}};
 globalThis.SillyTavern={getContext:()=>ctx};
 globalThis.document={readyState:'complete',body:{classList:{remove(){}}},addEventListener(){},getElementById:()=>null,querySelector:()=>null};
 globalThis.window={addEventListener(){}};
@@ -25,8 +25,8 @@ const chat=[{is_user:true,send_date:now-5*3600000,mes:'a'},{is_user:false,send_d
 const prefix='nocturne_suite_time_';
 const own=()=>Object.keys(prompts).filter(x=>x.startsWith(prefix));
 test('native injection, reset, scope, and skip auxiliary requests',async()=>{
- await hook(chat,8000,()=>{},'normal'); assert.equal(own().length,2);assert.equal(prompts[prefix+'current'].role,0);assert.equal(prompts[prefix+'current'].scan,false);assert.equal(prompts[prefix+'depth_1'].depth,1);
- await hook(chat,8000,()=>{},'normal');assert.equal(own().length,2);
+ await hook(chat,8000,()=>{},'normal'); assert.equal(own().length,1);assert.equal(prompts[prefix+'current'].role,0);assert.equal(prompts[prefix+'current'].scan,false);assert.equal(prompts[prefix+'current'].position,0);
+ await hook(chat,8000,()=>{},'normal');assert.equal(own().length,1);
  await hook(chat.slice(-1),8000,()=>{},'swipe');assert.equal(own().length,1);
  await hook(chat,8000,()=>{},'quiet');assert.equal(own().length,0);
  await hook(chat,8000,()=>{},'normal');for(const fn of handlers.changed)fn();assert.equal(own().length,0);
@@ -46,7 +46,7 @@ test('Flash promotes active Nocturne instructions, leaves history and other exte
    assert.ok(p?.value?.startsWith('[NOCTURNE '),key);
    assert.deepEqual([p.position,p.role,p.scan],[0,0,false],key);
   }
-  assert.equal(prompts[prefix+'depth_1'].position,1);
+  assert.equal(prompts[prefix+'depth_1'],undefined);
   assert.deepEqual(prompts.other,{value:'unrelated'});
  }
  ctx.chatId='not-enabled';await hook(chat,8000,()=>{},'normal');
@@ -132,4 +132,33 @@ test('actual event chain carries initiative across an ordinary send without a sy
  const next=await send('мне грустно','ok');
  assert.equal(next[0].content,'[NOCTURNE:THREAD]');
  assert.equal(ctx.chat.length,7);
+});
+
+test('system-only dates and the final scheduled-end signal survive a missing calendar prompt', async t=>{
+ const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
+ const now=new Date(2026,1,2,19,45);
+ t.mock.timers.enable({apis:['Date'],now:now.getTime()});
+ ctx.chatId='test';
+ const s=ctx.extensionSettings.nocturne_suite;
+ s.time={enabled:true,history:true,characters:['sylus.png']};
+ s.calendar={routines:[{title:'Смена PRIVATE',days:[1],start:'10:00',end:'16:45',share:true}],
+ sharing:{'sylus.png':{routine:true,ended:true}}};
+ ctx.chat=[{is_user:true,send_date:+now-87000000,mes:'hi'},
+  {is_user:false,send_date:+now-86500000,mes:'Сегодня встречи'},
+  {is_user:true,send_date:+now-2000,mes:'Как ты?'}];
+ emit('started','normal',{},false);
+ await hook(ctx.chat.map((m,index)=>({...m,index})),8000,()=>{},'normal');
+ assert.deepEqual(own(),[prefix+'current']);
+ const p=prompts[prefix+'current'];
+ assert.equal(p.position,0);assert.match(p.value,/вчера.*встречи/);
+ const messages=[{role:'system',content:p.value},{role:'user',content:'Как ты?'}];
+ const api={messages,type:'normal',model:'gemini-3.5-flash-lite',chat_completion_source:'vertexai'};
+ emit('request',api);
+ assert.ok(api.messages.some(m=>m.role==='system'&&m.content.includes('закончилось в 16:45')));
+ assert.doesNotMatch(JSON.stringify(api),/PRIVATE|Дата переписки ·/);
+ assert.equal(api.messages.at(-1).content,'Как ты?');
+ const mes='Хорошо.\n\nДата переписки · далее 2026-02-02 (сегодня), понедельник 17:18 · пауза 2 ч.';
+ ctx.chat.push({is_user:false,mes,swipes:[mes],swipe_id:0});
+ emit('end');emit('received',3,'normal');
+ assert.equal(ctx.chat.at(-1).mes,'Хорошо.');
 });

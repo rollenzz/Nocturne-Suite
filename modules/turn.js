@@ -1,0 +1,71 @@
+// Final Chat Completion boundary. Never promote free-form text into system instructions.
+import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
+import {scheduleState} from './calendar.js';
+
+const modes=new Set(['normal','regenerate','swipe']);
+const timingLine=/^(?:Дата переписки\s*·\s*(?:смена дня с |далее )\d{4}-\d\d-\d\d[^\r\n]{0,380}·\s*(?:пауза |в следующей реплике )[^\r\n]{1,320}|\[NOCTURNE TIME MARKER:\s*(?:далее |смена дня с )[^\]\r\n]{1,580}\])$/iu;
+export function removeClockLines(value){
+ if(typeof value!=='string'||(!value.includes('Дата переписки')&&!value.includes('[NOCTURNE TIME MARKER:'))||value.includes('```'))return value;
+ const rows=value.split(/\r?\n/),kept=rows.filter(s=>!timingLine.test(s.trim()));
+ if(rows.length===kept.length)return value;
+ const next=kept.join('\n').trim();
+ return next||value;
+}
+function asText(m){
+ if(typeof m?.content==='string')return m.content;
+ return Array.isArray(m?.content)?m.content.map(t=>t?.text||'').join(' '):'';
+}
+function cleanHistorical(m){
+ if(m?.role!=='assistant'||m.tool_calls||m.name?.startsWith('example_'))return m;
+ if(typeof m.content==='string'){
+  const content=removeClockLines(m.content);
+  return content===m.content?m:{...m,content};
+ }
+ if(!Array.isArray(m.content))return m;
+ return {...m,content:m.content.map(p=>p?.type==='text'?{...p,text:removeClockLines(p.text)}:p)};
+}
+let pending=null;
+export function cancelTurn(){pending=null;}
+export function prepareTurn(c,data,now=new Date()){
+ pending=null;
+ if(c.mainApi!=='openai'||!suiteActive(c)||!modes.has(data?.type)||!Array.isArray(data.messages)||data.json_schema||
+    !['vertexai','makersuite'].includes(data.chat_completion_source)||!/gemini[^\s/]*flash/i.test(data.model))return;
+ const rows=data.messages.map(cleanHistorical);
+ const first=rows.findIndex(m=>m.role!=='system');
+ if(first<0)return;
+ const head=rows.slice(0,first).map(asText).join('\n');
+ const personal=head.includes('[NOCTURNE:DIALOGUE]');
+ const note=scheduleState(c,now).note;
+ const hints=[];
+ if(note)hints.push(note);
+ if(personal){
+  const incoming=asText(rows.findLast(m=>m.role==='user'));
+  hints.push('Вы обмениваетесь текстом. Подхвати её слова. Когда она ластится, короткий личный отклик может быть всей репликой. Физические ощущения, другие способы связи и её местоположение оставь за кадром, если она сама об этом не заговорила.');
+  if(/(?:отдохн[её]шь|передохн[её]шь|отвлеч[её]шься|устал(?:[?!. ,]|$)|ты.{0,30}работаешь|тебе.{0,20}перерыв)/iu.test(incoming)){
+   hints.push('Она проявляет заботу о тебе. Речь о твоём состоянии и твоих делах. Скажи, чего сам хочешь сейчас. Дай ей побыть заботливой. Остановись, прежде чем переводить тему на её дела.');
+  }
+ }
+ const additions=hints.filter(h=>!head.includes(h));
+ if(additions.length)rows.splice(first,0,{role:'system',content:additions.join(' ')});
+ data.messages=rows;
+ pending={id:chatIdentity(c),rev:scopeRevision(),index:c.chat.length-(data.type==='swipe'?1:0),mode:data.type};
+}
+// A pasted quote, old selected swipe or user message must never be edited.
+// Restrict cleanup to the freshly completed model response for this request.
+export function finishTurn(c,id,type){
+ const p=pending;
+ if(!p||!modes.has(type)||!Number.isInteger(id)||p.index!==id||id!==c.chat.length-1)return false;
+ pending=null;
+ if(c.mainApi!=='openai'||!suiteActive(c)||p.id!==chatIdentity(c)||p.rev!==scopeRevision())return false;
+ if(type!==p.mode&&!(p.mode==='regenerate'&&type==='normal'))return false;
+ const m=c.chat[id];
+ if(m?.is_user!==false||m.is_system)return false;
+ const before=m.mes,after=removeClockLines(before);
+ if(after===before)return false;
+ m.mes=after;
+ const slot=m.swipe_id??0;
+ if(Array.isArray(m.swipes)&&m.swipes[slot]===before)m.swipes[slot]=after;
+ if(m.extra?.display_text===before)m.extra.display_text=after;
+ c.updateMessageBlock?.(id,m);
+ return true;
+}

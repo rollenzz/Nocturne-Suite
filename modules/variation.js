@@ -36,6 +36,8 @@ export function draftProfile(row,exchange=[]){
  const delivered=new Set(exchange.filter(m=>m&&!m.is_system).flatMap(m=>themes(m.mes)));
  const echo=delivered.size>0&&drafts.some(t=>themes(t).some(w=>delivered.has(w)));
  return {count:drafts.length,openings,repeated,question:some(/\?/),echo,story:some(story),meta:some(meta),
+  voice:some(/(?:услышать тебя|слышать тебя|тво(?:й|его|им|й же) голос|в этом интерфейсе)/iu),
+  projection:some(/(?:ты (?:сама )?уже (?:закончила|освободилась|дома)|твой рабочий день|когда ты работаешь|собираешься (?:ли ты )?(?:уже )?домой)/iu),
   latestQuestion:drafts[0]?.includes('?')||false,
   latestGuess:supposition.test(drafts[0]||''),
   guess:some(supposition),
@@ -47,6 +49,8 @@ export function draftProfile(row,exchange=[]){
 // Repetition and dialogue intent, never a variant number, determine the cue.
 export function retryCue(d){
  if(!d?.count)return '';
+ if(d.projection)return 'Опирайся на её последние слова. Если она интересуется тобой, дай ей ответ про себя без встречной проверки того, где она и что делает.';
+ if(d.voice)return 'Попробуй выразить отношение прямо в паре слов. Останься в моменте переписки. Если она спросила о чувствах, можно ответить только на это.';
  if(d.coaching)return 'Если она откликнулась на твоё приглашение, продолжи свою затею. Её внимание уже у тебя. Оставь за кадром распоряжения, упражнения и догадки о том, чем она занята. Если она прямо просит помощи, ответь по существу.';
  if(d.meta)return 'Откликнись прямо на то, что она сказала. Сам диалог уже показывает твой интерес.';
  if(d.story&&d.repeated)return 'Если она спрашивает о твоём дне, придерживайся его даты. Можно поделиться впечатлением без новой истории о ком-то ещё.';

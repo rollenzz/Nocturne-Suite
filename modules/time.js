@@ -85,7 +85,13 @@ function chronology(rows, length, now, cfg) {
             const refs=[...terms].map(word=>'«'+word+'» = '+isoDay(n+relatives.get(word)));
             parts.push('в следующей реплике '+who+' '+refs.join(', '));
         }
-        result.push({depth,text:'Дата переписки · '+parts.join(' · ')});
+        // The detailed preview stays local. Only a fixed-vocabulary calendar goes to the model.
+        const flags=[];
+        if(/(?:^|[^\p{L}])встреч(?:а|у|е|и|ах|ами|ам)?(?!\p{L})/u.test(text))flags.push('встречи');
+        if(/(?:^|[^\p{L}])(?:работ[аыеу]|офис[ае]?|отч[её]ты?)(?!\p{L})/u.test(text))flags.push('работа');
+        const mention=flags.length?(b.m.is_user?'она упоминала ':'он упоминал ')+flags.join(', '):'';
+        result.push({depth,text:parts.join(' · '),day:p.date,relative:relation(n,today),mention,
+            refs:[...terms].map(word=>'«'+word+'» = '+isoDay(n+relatives.get(word)))});
     }
     return result.reverse();
 }
@@ -133,10 +139,21 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, setting
     if (latest?.m.is_user && valid(lastAssistant) && valid(lastUser) && lastAssistant.ms <= lastUser.ms) lines.push(`Между предыдущей репликой персонажа и текущим входящим сообщением: ${elapsed(lastAssistant,lastUser)}`);
     const today=day(now);
     lines.push(`Сегодня = ${p.date}, вчера = ${isoDay(today-1)}, позавчера = ${isoDay(today-2)}, завтра = ${isoDay(today+1)}.`);
-    lines.push('В истории день отсчитывается от даты самой реплики. Отдельно различай дату сообщения, дату события и его статус. Прошлый план не становится делом сегодняшнего дня и не подтверждает, что оно состоялось. Для переноса, повтора или завершения нужна опора в переписке. Строки о дате переписки и расписании нужны только для ориентира. Никогда не копируй их в ответ.');
-    lines.push('Занятие из старой реплики могло давно закончиться. Не придумывай продолжение дел, усталость или необходимость перерыва по прошлым сообщениям.');
-    lines.push('Это справочные метки переписки, не сведения о занятиях, сне, местоположении или причинах молчания. Не делай выводов об этом по времени. Используй данные только по смыслу разговора; не упоминай время без повода.');
-    lines.push('[/NOCTURNE TIME CONTEXT]');
     const markers = cfg.history ? chronology(rows,chat.length,now,cfg) : [];
+    const days=new Map();
+    for(const m of markers){
+        if(m.day===p.date)continue;
+        if(!days.has(m.day))days.set(m.day,{relative:m.relative,items:new Set()});
+        const entry=days.get(m.day);
+        if(m.mention)entry.items.add(m.mention);
+        for(const ref of m.refs)entry.items.add(ref);
+    }
+    const dates=[];
+    for(const [date,{relative,items}] of days){
+        if(items.size)dates.push(date+' ('+relative+') — '+[...items].join(', '));
+    }
+    if(dates.length)lines.push('В прежних сообщениях относительные даты считаются от дня отправки. '+dates.join('. ')+'.');
+    lines.push('Прошлый план не становится делом сегодняшнего дня и не подтверждает, что оно состоялось. Различай, кто о чьих делах говорит. Из времени и паузы неизвестно, чем она занята и где находится. Оставь календарные сведения за кадром, если она о них не спрашивает.');
+    lines.push('[/NOCTURNE TIME CONTEXT]');
     return { current:lines.join('\n'), markers, followup };
 }

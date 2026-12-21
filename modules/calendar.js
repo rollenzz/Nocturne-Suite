@@ -22,6 +22,30 @@ export function applyCalendar(c,type){
  const now=new Date();const text=calendarContext(data(c),share,localDate(now),now);
  if(text)c.setExtensionPrompt(KEY,text,1,0,false,0);
 }
+// Use a controlled work-hours signal. Free-form calendar labels never enter a system role.
+const workName=/(?:^|[^\p{L}])(?:работа|работе|работаю|работы|рабоч(?:ий|ее|ие|ая)|офис(?:е)?|смена|work|office|shift)(?!\p{L})/iu;
+export function scheduleState(c,now=new Date()){
+ const none=status=>({status,note:''});
+ if(!suiteActive(c)||c.mainApi!=='openai'||!avatar(c))return none('Нет активного личного чата Nocturne.');
+ const share=sharing(c);
+ if(share.routine!==true)return none('Календарь → Передача контекста → включи «Текущее Евино расписание» для этой карточки.');
+ const routines=data(c).routines;
+ if(!routines.length)return none('Нет записей в «Евином расписании».');
+ if(!routines.some(r=>r?.share===true))return none('Нет разрешённых записей. Открой интервал и проверь «Разрешить передачу персонажу».');
+ const {active,ended}=sharedSchedule(routines,share,now);
+ const working=active.some(r=>workName.test(r.title));
+ const finished=ended.find(r=>workName.test(r.title));
+ if(working)return none('Сейчас по графику рабочее время. Фактическое занятие неизвестно.');
+ if(!share.ended)return none('Передача завершённых интервалов выключена. В календаре включи «Учитывать завершённые интервалы до полуночи».');
+ if(!ended.length)return none('На сегодня нет разрешённых завершённых интервалов. Проверь день недели, часы и доступ к записи.');
+ const end=(finished??ended[0]).end.slice(-5);
+ const status=finished?'Рабочее время по графику закончилось в '+end+'.':
+  'Передаются завершённые интервалы. Название работы не распознано. Для распознавания можно назвать запись «Работа».';
+ const clock=now.toTimeString().slice(0,5);
+ const note=finished?'По графику собеседницы рабочее время уже закончилось в '+end+', сейчас '+clock+'.':
+  'Сейчас '+clock+'. Последний завершённый интервал по графику собеседницы закончился в '+end+'.';
+ return {status,note:note+' Фактическое занятие неизвестно. Не переноси дневные дела на вечер. Если она сообщает, что задержалась, верь её словам. Вопрос о твоей работе касается тебя. Отвечай за себя, без встречной проверки её графика.'};
+}
 let root=null, selected=localDate(), month=new Date().getMonth(), year=new Date().getFullYear(), editEvent=null, editPeriod=null, editRoutine=null;
 const $=k=>root.querySelector('[data-ncal="'+k+'"]');
 const message=t=>{$('status').textContent=t;};
@@ -89,6 +113,7 @@ function renderRoutine(){
  const c=ctx(),share=sharing(c),schedule=sharedSchedule(d.routines,share,now);
  const count=schedule.active.length+schedule.ended.length;
  $('routine-context-status').textContent=!avatar(c)?'Открой личный чат.':!suiteActive(c)?'Nocturne выключен в этом чате.':!share.routine?'Расписание выключено для этой карточки.':!count?'Сейчас нет разрешённых интервалов для передачи.':'Сейчас по плану · '+schedule.active.length+'  /  Уже закончилось · '+schedule.ended.length;
+ if(suiteActive(c)&&share.routine)$('routine-context-status').textContent+=' '+scheduleState(c,now).status;
  const list=$('rlist');list.replaceChildren();
  if(!d.routines.length)list.append(el('small','Пока нет регулярных дел. Добавь, например, рабочие часы.'));
  for(const r of [...d.routines].sort((a,b)=>a.start.localeCompare(b.start))){
