@@ -4,25 +4,23 @@ import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
 // The marker selects the turn. Character voice and relationship live in the preset.
-const CONTEXT_RULE='Твоё последнее сообщение уже доставлено. Собеседница пока ничего не написала. Напиши только то, что захотелось дописать следом. Начни сразу с добавления, пропусти повторную реакцию на её слова. Сохрани настроение момента. Вопрос и новая информация необязательны.';
+const CONTEXT_RULE='Твоё последнее сообщение уже доставлено. Собеседница пока ничего не написала. Напиши только то, что захотелось дописать следом. Начни сразу с добавления, пропусти повторную реакцию на её слова. Сохрани настроение момента. Вопрос и новая информация необязательны. Когда мысль закончена, можно просто начать другую, без пересказа и выдуманных происшествий.';
 export const REQUEST='[NOCTURNE:FOLLOWUP] '+CONTEXT_RULE;
 export const SWIPE_REQUEST='[NOCTURNE:RESWIPE] '+CONTEXT_RULE;
 
 function afterPause(job,timing){
  const d=job.drafts;
- const retry=job.mode!=='normal';
  return [
-  '[NOCTURNE:REOPEN] Ты сам открыл вашу переписку. После твоей реплики прошло '+timing.elapsed,
+  '[NOCTURNE:REOPEN] Ты сам пишешь первым. После твоей реплики прошло '+timing.elapsed,
   timing.sinceUser?'После её реплики прошло '+timing.sinceUser:'',
-  'Нового сообщения от неё нет. Предыдущий обмен закончен. Напиши первым о том, что тебе самому захотелось разделить с ней сейчас.',
-  'Молчание ничего не сообщает о ней. Оставь за кадром версии о её занятиях, статусе и причинах паузы, проверки, советы вдогонку и подсчёт минут.',
-  retry&&(d.guess||d.repeated||d.question||d.advice)
-   ? 'Отпусти последнюю бытовую тему и прежние шутки. Начни со своей стороны, без вопроса о том, где она и чем занята.'
-   : 'Можно просто позвать её или поделиться своей мыслью. Одного слова порой достаточно.',
-  retry&&d.repeated?(d.latestQuestion?'Скажи прямо, чего тебе сейчас захотелось. Одной фразы достаточно.':
-   d.latestGuess?'Начни с себя. Можно поделиться тем, что сейчас тебя занимает, не упоминая её планы.':
-   'Выбери другую тему из своей жизни. Не пересказывай привычный распорядок дня.'):'',
-  'Отправь только само сообщение.'
+  'Нового сообщения от неё нет. Отпусти законченный обмен. Молчание ничего не сообщает о ней. Оставь за кадром догадки, проверки и советы вдогонку.',
+  'Можешь просто окликнуть её, затеять маленькую игру или высказать свою мысль. Начни сразу с самой реплики. Повод и новости не обязательны.',
+  'Не выдумывай происшествие ради начала разговора. Старые события остаются в своём дне.',
+  d.story?'Обойдись без историй о находках, подарках и чужих проделках.':'',
+  d.echo?'Твоя реакция уже прозвучала. Смени предмет разговора, без оценки ваших отношений.':'',
+  d.meta?'Само обращение уже показывает, что ты хочешь поговорить.':'',
+  d.question||d.guess||d.advice?'Попробуй без расспросов и предположений о ней.':'',
+  d.repeated?'Сверни привычный сюжет до короткого личного обращения.':'',
  ].filter(Boolean).join(' ');
 }
 function buildRequest(job,timing){
@@ -33,7 +31,8 @@ function buildRequest(job,timing){
  return [SWIPE_REQUEST+caution,
   d.openings.includes(opening(job.anchor))?'Предыдущая попытка дублировала начало. Оставь уже выраженную мысль за кадром.':'',
   d.question?'Попробуй обойтись без вопроса.':'',
-  d.repeated?'Отпусти повторяющуюся деталь. Добавь то, о чём сам ещё не говорил.':''
+  d.echo||d.repeated?'Отпусти повторяющуюся деталь. Можно сменить тему или просто окликнуть её.':'',
+  d.story?'Обойдись без выдуманной новости.':''
  ].filter(Boolean).join(' ');
 }
 function textPart(message){
@@ -97,7 +96,7 @@ export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
  job={
   id,revision:scopeRevision(),mode,length:ctx.chat.length-(deleted?1:0),
   tail:deleted?previous:last,prior:mode==='swipe'?previous:null,
-  drafts:mode==='normal'?{count:0}:draftProfile(last),
+  drafts:mode==='normal'?{count:0}:draftProfile(last,ctx.chat.slice(-4,-1)),
   armed:false,applied:false,checked:false,request:'',
  };
  diagnostic=labels[mode]+': ожидаю сборку запроса.';

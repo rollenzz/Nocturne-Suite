@@ -37,6 +37,59 @@ export function duration(ms) {
     return [d && `${d} дн.`, h && `${h} ч.`, m && `${m} мин.`].filter(Boolean).join(' ');
 }
 const stamp = ms => { const p = localParts(ms); return `${p.date} ${p.time} (${p.weekday})`; };
+// Index by local civil date, not elapsed 24-hour periods. UTC arithmetic here
+// operates on the date components only, including across DST and year boundaries.
+function day(ms) {
+    const d = new Date(ms);
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+}
+const isoDay = n => new Date(n * 86400000).toISOString().slice(0,10);
+const relation = (n,today) => ['сегодня','вчера','позавчера'][today-n] || ((today-n)<=4 ? (today-n)+' дня назад' : 'раньше');
+const relatives = new Map([['позавчера',-2],['вчера',-1],['сегодня',0],['завтра',1],['послезавтра',2]]);
+const wordRE = /(?<![\p{L}\p{N}_])(позавчера|вчера|сегодня|послезавтра|завтра)(?![\p{L}\p{N}_])/giu;
+// A possible plan only warrants a timestamp. Never classify it as a fact.
+const planRE = /(?:^|[^\p{L}])(?:планирую|собираюсь|намечен[оыа]?|назначен[оыа]?|предстоит|предстоят|во второй половине дня|к вечеру|на вечер|после обеда|у меня (?:через |в \d|на \d|с утра |пара ))/u;
+function chronology(rows, length, now, cfg) {
+    const today=day(now), result=[];
+    const gapLimit=Math.min(120,Math.max(2,Number(cfg.historyLimit)||60));
+    const maxGaps=Math.min(12,Math.max(0,Number(cfg.maxMarkers)||0));
+    const threshold=Math.max(1,Number(cfg.gapHours)||3)*HOUR;
+    const valid=x=>x && x.ms!==null && x.ms<=now && !(x.i===0&&!x.m.is_user);
+    let boundaries=0,anchors=0,plans=0,gaps=0;
+    for(let j=rows.length-1;j>=0;j--){
+        const a=rows[j-1], b=rows[j], depth=length-b.i;
+        if(depth>10000)break;
+        if(!valid(b)||valid(a)&&a.ms>b.ms)continue;
+        const n=day(b.ms),prev=valid(a)?day(a.ms):null;
+        const change=prev!==null && n!==prev;
+        const gap=prev!==null ? b.ms-a.ms : 0;
+        const boundary=change && boundaries<12;
+        const pause=!change && j>=rows.length-gapLimit && gap>=threshold && gaps<maxGaps;
+        // Read only the chosen variant. Only fixed keys can enter a marker.
+        const text=n<today&&(anchors<16||plans<6)?String(b.m.mes??'').toLowerCase().split('</think>').at(-1):'';
+        const terms=new Set(text.match(wordRE)||[]);
+        const anchor=terms.size>0 && anchors<16;
+        const plan=!anchor && plans<6 && planRE.test(text);
+        if(!boundary&&!pause&&!anchor&&!plan)continue;
+        if(plan)plans++;
+        if(boundary)boundaries++;
+        if(pause)gaps++;
+        if(anchor)anchors++;
+        const p=localParts(b.ms);
+        const parts=[];
+        if(boundary)parts.push('смена дня с '+isoDay(prev)+' ('+relation(prev,today)+')');
+        parts.push('далее '+p.date+' ('+relation(n,today)+'), '+p.weekday+' '+p.time);
+        if(boundary||pause)parts.push('пауза '+duration(gap));
+        if(anchor || (plan && terms.size)){
+            const who=b.m.is_user?'пользователя':'персонажа';
+            const refs=[...terms].map(word=>'«'+word+'» = '+isoDay(n+relatives.get(word)));
+            parts.push('в следующей реплике '+who+' '+refs.join(', '));
+        }
+        result.push({depth,text:'[NOCTURNE TIME MARKER: '+parts.join(' · ')+']'});
+    }
+    return result.reverse();
+}
+
 export function buildTimeContext(chat, { now = Date.now(), legacyParser, settings = DEFAULT_TIME } = {}) {
     const p = localParts(now);
     const cfg = {...DEFAULT_TIME, ...settings};
@@ -78,23 +131,11 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, setting
     if (valid(lastAssistant)) lines.push(`Последняя сохранённая реплика персонажа: ${stamp(lastAssistant.ms)}.`);
     if (followup) lines.push(`После последней реплики персонажа прошло ${followup.elapsed}`);
     if (latest?.m.is_user && valid(lastAssistant) && valid(lastUser) && lastAssistant.ms <= lastUser.ms) lines.push(`Между предыдущей репликой персонажа и текущим входящим сообщением: ${elapsed(lastAssistant,lastUser)}`);
+    const today=day(now);
+    lines.push(`Сегодня = ${p.date}, вчера = ${isoDay(today-1)}, позавчера = ${isoDay(today-2)}, завтра = ${isoDay(today+1)}.`);
+    lines.push('В истории день отсчитывается от даты самой реплики. Отдельно различай дату сообщения, дату события и его статус. Прошлый план не становится делом сегодняшнего дня и не подтверждает, что оно состоялось. Для переноса, повтора или завершения нужна опора в переписке. Служебные даты оставь за кадром.');
     lines.push('Это справочные метки переписки, не сведения о занятиях, сне, местоположении или причинах молчания. Не делай выводов об этом по времени. Используй данные только по смыслу разговора; не упоминай время без повода.');
     lines.push('[/NOCTURNE TIME CONTEXT]');
-    const markers = [];
-    if (cfg.history) {
-        const max = Math.min(12,Math.max(0,Number(cfg.maxMarkers)||0));
-        const limit = Math.min(120,Math.max(2,Number(cfg.historyLimit)||60));
-        const threshold = Math.max(1,Number(cfg.gapHours)||3)*HOUR;
-        const start = Math.max(1,rows.length-limit);
-        for(let j=rows.length-1;j>=start && markers.length<max;j--) {
-            const a=rows[j-1], b=rows[j];
-            if (!valid(a)||!valid(b)||b.ms<a.ms || (a.i===0 && !a.m.is_user)) continue;
-            const gap=b.ms-a.ms, newDay=localParts(a.ms).date!==localParts(b.ms).date;
-            if (!newDay && gap<threshold) continue;
-            const depth=chat.length-b.i;
-            const bp=localParts(b.ms);
-            markers.push({depth,text:`[NOCTURNE TIME MARKER: далее переписка от ${bp.date}, ${bp.weekday}, ${bp.time}; пауза между соседними репликами ${duration(gap)}]`});
-        }
-    }
-    return { current:lines.join('\n'), markers:markers.reverse(), followup };
+    const markers = cfg.history ? chronology(rows,chat.length,now,cfg) : [];
+    return { current:lines.join('\n'), markers, followup };
 }

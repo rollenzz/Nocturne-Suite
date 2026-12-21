@@ -119,3 +119,28 @@ test('a new ordinary swipe has no effect after switching chats or a non-Evening 
  assert.equal(data.prompt[0].content,DIALOGUE_MARKER);
  clearContinuation(c);
 });
+test('new topics after silence do not require invented news or repeat the last exchange',()=>{
+ const c=context();
+ c.chat=[{is_user:true,mes:'Есть задумка?'},{is_user:false,mes:'Секретная.'},{is_user:true,mes:'Ладно.'},{is_user:false,mes:'До связи.'}];
+ const previous=c.chat.slice();
+ const swipes=['Нашёл сегодня PRIVATE.','Эта секретная идея PRIVATE.', 'Мне захотелось тебе написать.'];
+ c.chat.push({is_user:false,mes:swipes[2],swipes});
+ const saved=structuredClone(c.chat);
+ assert.ok(beginContinuation(c,'swipe'));
+ assert.ok(applyContinuation(c,'swipe',previous,{reopen:true,elapsed:'15 мин.'}));
+ const data={prompt:[msg('assistant','До связи.')]};
+ finalizeContinuation(c,data);
+ const cue=data.prompt.at(-1).content;
+ assert.match(cue,/REOPEN.*без историй.*реакция уже.*Само обращение/);
+ assert.doesNotMatch(cue,/PRIVATE|секретная|захотелось/);
+ assert.deepEqual(c.chat,saved);
+ clearContinuation(c);
+});
+test('discarded news is recognized across different wording without raw draft injection',()=>{
+ for(const mes of ['Только что попытался утащить PRIVATE','Вчера нашла PRIVATE','Наткнулся на PRIVATE','Притащили PRIVATE']){
+  const d=draftProfile({mes});
+  assert.equal(d.story,true);
+  assert.doesNotMatch(retryCue(d),/PRIVATE/);
+ }
+ assert.equal(draftProfile({mes:'Ты как?'}).story,false);
+});

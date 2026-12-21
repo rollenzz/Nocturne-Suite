@@ -11,7 +11,14 @@ export function opening(t){
  return w.length>=3?w.slice(0,3).join(' '):'';
 }
 const supposition=/(?:^|[.!?]\s+)(?:похоже|видимо|судя по|наверное|подозреваю|надеюсь, ты (?:уже|ещё)|ты (?:там|опять|уже|всё ещё)|значит,)/iu;
-export function draftProfile(row){
+// Only classify discarded alternatives. Compare with the visible end of this
+// exchange for empty sends. No names or chat-specific topics are hardcoded.
+const story=/(?:^|[^\p{L}])(?:наш(?:[её]л|л[аи])|наткнул(?:ся|ась|ись)|притащил[аи]?|утащил[аи]?|подобрал[аи]?|украсть|утащить|стащить|стащил[аи]?|прибер[её]г|для твоей коллекции|только что (?:мне|у меня|(?:по)?пытал(?:ся|ась|ись)|решил[аи]?)|из моих людей)(?!\p{L})/iu;
+const meta=/(?:хочется|захотелось|хочу).{0,55}(?:твоего внимания|тебя в этом разговоре|послушать тебя|тебе написать|продолжить разговор)/iu;
+function themes(text){
+ return words(clean(text)).filter(w=>w.length>=6&&!/^(?:котор|теперь|только|сейча|просто|твоег|потом|твоей|сегод|похож|кажет|почему|хорош|своег|однак|впрочем|котен)/u.test(w)).map(w=>w.slice(0,6));
+}
+export function draftProfile(row,exchange=[]){
  const variants=Array.isArray(row.swipes)?row.swipes.slice(-12):[];
  const recent=variants.map(clean).filter(x=>x&&x!=='...').slice(-5);
  const texts=[...variants,row.mes].map(clean).filter(x=>x&&x!=='...').reverse();
@@ -26,7 +33,9 @@ export function draftProfile(row){
   [...stems.values()].some(n=>n>=Math.max(2,Math.ceil(drafts.length*.6))) ||
   new Set(recent).size<recent.length;
  const some=re=>drafts.some(t=>re.test(t));
- return {count:drafts.length,openings,repeated,question:some(/\?/),
+ const delivered=new Set(exchange.filter(m=>m&&!m.is_system).flatMap(m=>themes(m.mes)));
+ const echo=delivered.size>0&&drafts.some(t=>themes(t).some(w=>delivered.has(w)));
+ return {count:drafts.length,openings,repeated,question:some(/\?/),echo,story:some(story),meta:some(meta),
   latestQuestion:drafts[0]?.includes('?')||false,
   latestGuess:supposition.test(drafts[0]||''),
   guess:some(supposition),
@@ -37,10 +46,12 @@ export function draftProfile(row){
 // Repetition and dialogue intent, never a variant number, determine the cue.
 export function retryCue(d){
  if(!d?.count)return '';
+ if(d.meta)return 'Откликнись прямо на то, что она сказала. Сам диалог уже показывает твой интерес.';
+ if(d.story&&d.repeated)return 'Если она спрашивает о твоём дне, придерживайся его даты. Можно поделиться впечатлением без новой истории о ком-то ещё.';
  if(d.repeated&&d.latestQuestion)return 'Для игры или болтовни ответь на её ход своим, без поиска ещё одной подробности.';
  if(d.repeated&&d.latestGuess)return 'Вместо догадки о ней ответь за себя. Если она дразнит, подыграй ей в самой шутке.';
  if(d.repeated&&d.advice)return 'Ты уже выразил заботу. Если она шутит или ластится, останься в этом моменте. Не заканчивай распоряжением.';
- if(d.repeated)return 'Оставь в стороне первую ассоциацию и знакомую историю о ком-то ещё. Если она спрашивает о тебе, расскажи, что лично тебя сегодня увлекло или задело. Если она шутит, сыграй свою часть.';
+ if(d.repeated)return 'Оставь в стороне первую ассоциацию и знакомую историю о ком-то ещё. Если она спрашивает о тебе, ответь именно о том дне, который она имеет в виду. Не переноси в него дела из других дней. Если она шутит, сыграй свою часть.';
  if(d.guess)return 'Оставь догадки о ней за кадром. Что здесь задело тебя самого? Ответь ей своими словами.';
  if(d.advice)return 'Если она просто делится, оставь распоряжения при себе. Пусть прозвучит твоё собственное отношение.';
  if(d.question)return 'Вместо расспросов можно самому сделать ход в этой игре или прямо откликнуться на её слова.';
