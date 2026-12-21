@@ -14,7 +14,7 @@ const supposition=/(?:^|[.!?]\s+)(?:похоже|видимо|судя по|на
 // Only classify discarded alternatives. Compare with the visible end of this
 // exchange for empty sends. No names or chat-specific topics are hardcoded.
 const story=/(?:^|[^\p{L}])(?:наш(?:[её]л|л[аи])|наткнул(?:ся|ась|ись)|притащил[аи]?|утащил[аи]?|подобрал[аи]?|украсть|утащить|стащить|стащил[аи]?|прибер[её]г|для твоей коллекции|только что (?:мне|у меня|(?:по)?пытал(?:ся|ась|ись)|решил[аи]?)|из моих людей)(?!\p{L})/iu;
-const meta=/(?:хочется|захотелось|хочу).{0,55}(?:твоего внимания|тебя в этом разговоре|послушать тебя|тебе написать|продолжить разговор)/iu;
+const meta=/(?:хочется|захотелось|хочу|просто хотел).{0,55}(?:твоего внимания|тебя в этом разговоре|послушать тебя|тебе написать|продолжить разговор|услышать)/iu;
 function themes(text){
  return words(clean(text)).filter(w=>w.length>=6&&!/^(?:котор|теперь|только|сейча|просто|твоег|потом|твоей|сегод|похож|кажет|почему|хорош|своег|однак|впрочем|котен)/u.test(w)).map(w=>w.slice(0,6));
 }
@@ -61,17 +61,18 @@ export function retryCue(d){
 
 export const DIALOGUE_MARKER='[NOCTURNE:DIALOGUE]';
 export function attachCue(data,profile){
- if(!Array.isArray(data?.prompt))return false;
- const cue=retryCue(profile);
- if(!cue)return false;
+ return insertInstruction(data,DIALOGUE_MARKER,retryCue(profile));
+}
+export function insertInstruction(data,marker,cue){
+ if(!Array.isArray(data?.prompt)||!cue)return false;
  // Attach only inside Evening 2's system section, before any user or assistant.
  for(const [i,m] of data.prompt.entries()){
   if(m?.role!=='system')break;
-  const insert=text=>text.replace(DIALOGUE_MARKER,DIALOGUE_MARKER+'\n'+cue);
+  const insert=text=>text.replace(marker,marker+'\n'+cue);
   let content=m.content;
-  if(typeof content==='string'&&content.includes(DIALOGUE_MARKER))content=insert(content);
+  if(typeof content==='string'&&content.includes(marker))content=insert(content);
   else if(Array.isArray(content)){
-   const j=content.findIndex(p=>p?.type==='text'&&p.text?.includes(DIALOGUE_MARKER));
+   const j=content.findIndex(p=>p?.type==='text'&&p.text?.includes(marker));
    if(j<0)continue;
    content=content.slice();
    content[j]={...content[j],text:insert(content[j].text)};

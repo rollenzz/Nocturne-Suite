@@ -96,3 +96,40 @@ test('empty send, swipe and regenerate share the delivered turn across midnight 
  assert.doesNotMatch(await run('swipe',26*60000),/REOPEN|мин\./);
  s.time.characters=['sylus.png'];
 });
+
+test('actual event chain carries initiative across an ordinary send without a synthetic reply', async t=>{
+ let clock=Date.parse('2026-04-04T10:00:00Z');
+ t.mock.method(Date,'now',()=>clock);
+ const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
+ const s=ctx.extensionSettings.nocturne_suite;
+ s.time.enabled=true;s.time.characters=['sylus.png'];
+ ctx.chatId='test';ctx.chat=[{is_user:true,send_date:clock-2000000,mes:'ok'},{is_user:false,send_date:clock-1900000,mes:'old'}];
+ const input={value:''};
+ t.mock.method(document,'querySelector',s=>s==='#send_textarea'?input:null);
+ async function send(text,answer){
+  input.value=text;
+  emit('started','normal',{},false);
+  if(text)ctx.chat.push({is_user:true,send_date:clock,mes:text});
+  input.value='';
+  await hook(ctx.chat.map((m,index)=>({...m,index})),8000,()=>{},'normal');
+  const data={prompt:[{role:'system',content:'[NOCTURNE:THREAD]'},...ctx.chat.map(m=>({role:m.is_user?'user':'assistant',content:m.mes}))]};
+  emit('after',data,false);
+  emit('request',{messages:data.prompt,type:'normal',...ctx.chatCompletionSettings,model:'gemini-3.6-flash'});
+  clock+=4000;
+  ctx.chat.push({is_user:false,send_date:clock,mes:answer,swipe_id:0});
+  emit('end');
+  clock+=10000;
+  return data.prompt;
+ }
+ const open=await send('','Ты тут?');
+ assert.match(open.at(-1).content,/REOPEN/);
+ const motive=open[0].content.split('ближайший обмен. ')[1]?.split(' Сделай только')[0];
+ assert.ok(motive);
+ const reply=await send('да!','reply');
+ assert.deepEqual(reply.at(-1),{role:'user',content:'да!'});
+ assert.ok(reply[0].content.includes(motive));
+ assert.match(followupDiagnostic(),/ответ 1 из 2/);
+ const next=await send('мне грустно','ok');
+ assert.equal(next[0].content,'[NOCTURNE:THREAD]');
+ assert.equal(ctx.chat.length,7);
+});

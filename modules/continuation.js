@@ -1,3 +1,4 @@
+import {startInitiative,resumeInitiative,resetInitiatives,delivered,hasInitiative} from './initiative.js';
 import {clean,opening,draftProfile,attachCue} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Empty Send and regeneration of its reply share a virtual user turn.
@@ -14,7 +15,7 @@ function afterPause(job,timing){
   '[NOCTURNE:REOPEN] Ты сам пишешь первым. После твоей реплики прошло '+timing.elapsed,
   timing.sinceUser?'После её реплики прошло '+timing.sinceUser:'',
   'Нового сообщения от неё нет. Отпусти законченный обмен. Молчание ничего не сообщает о ней. Оставь за кадром догадки, проверки и советы вдогонку.',
-  'Можешь просто окликнуть её, затеять маленькую игру или высказать свою мысль. Начни сразу с самой реплики. Повод и новости не обязательны.',
+  job.plan?'Начни с первого хода, оставь место её ответу. Новости не обязательны.':'Можешь просто окликнуть её, затеять маленькую игру или высказать свою мысль. Начни сразу с самой реплики. Повод и новости не обязательны.',
   'Не выдумывай происшествие ради начала разговора. Старые события остаются в своём дне.',
   d.story?'Обойдись без историй о находках, подарках и чужих проделках.':'',
   d.echo?'Твоя реакция уже прозвучала. Смени предмет разговора, без оценки ваших отношений.':'',
@@ -58,7 +59,11 @@ export function continuationPrompt(history,type){
  return (type??'normal')==='normal'&&isCharacter(last)?REQUEST:'';
 }
 export function clearContinuation(ctx,reason='reset'){
+ if(reason==='reset')resetInitiatives();
  if(reason==='ended'){
+  if(job?.verified&&job.plan&&sameScope(ctx)&&!delivered(ctx.chat,job.plan)){
+   diagnostic='Ответ не удалось связать с замыслом. Дальше действует обычная переписка.';
+  }
   if(job&&!job.ordinary&&!job.checked)diagnostic=labels[job.mode]+': сборка запроса завершилась без проверки параметров API.';
  }else if(reason==='stopped'){
   if(job)diagnostic=labels[job.mode]+': генерация остановлена.';
@@ -72,13 +77,20 @@ function skip(message){
 function isCharacter(m){return m?.is_user===false&&!m.is_system;}
 export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
  if(dryRun)return false;
- clearContinuation(ctx);
+ clearContinuation(ctx,'begin');
  const id=scope(ctx),mode=type??'normal';
  if(!id||!Array.isArray(ctx.chat))return skip('Nocturne выключен или нет личного чата Chat Completion');
  if(options?.automatic_trigger)return skip('автоматический запрос');
  const last=lastMessage(ctx.chat),previous=ctx.chat.at(-2);
  if(mode==='normal'){
-  if(input.trim()!==''||!continuationPrompt(ctx.chat,mode))return skip('обычный ответ');
+  if(input.trim()!==''||!continuationPrompt(ctx.chat,mode)){
+   // Normal sends begin before Tavern adds the user message to the chat.
+   const parent=last?.is_user?previous:last;
+   if(!hasInitiative(parent))return skip('обычный ответ');
+   job={id,revision:scopeRevision(),mode,ordinary:true,parent,drafts:{count:0}};
+   diagnostic='Обычный ответ после инициативы.';
+   return false;
+  }
  }else if(mode==='swipe'||mode==='regenerate'){
   if(!isCharacter(last)||!previous||previous.is_system||typeof previous.is_user!=='boolean')return skip('замена обычного ответа');
   if(previous.is_user){
@@ -107,9 +119,13 @@ function same(ctx){
  return sameScope(ctx)&&Array.isArray(ctx.chat)&&ctx.chat.length===job.length&&
   lastMessage(ctx.chat)===job.tail&&(!job.prior||ctx.chat.at(-2)===job.prior);
 }
-export function applyContinuation(ctx,type,coreChat,timing=null){
+export function applyContinuation(ctx,type,coreChat,timing=null,allowInitiative=true){
  if(!job)return false;
  const coreLast=lastMessage(coreChat);
+ if(job.parent){
+  if(!sameScope(ctx)||ctx.chat.at(-2)!==job.parent||!ctx.chat.at(-1)?.is_user)return skip('изменился чат или ответ');
+  job.length=ctx.chat.length;job.tail=ctx.chat.at(-1);job.prior=job.parent;
+ }
  const validTail=job.ordinary?coreLast?.is_user===true&&!coreLast.is_system:isCharacter(coreLast);
  if(!same(ctx)||(type??'normal')!==job.mode||!validTail){
   return skip('изменился чат или режим генерации');
@@ -118,11 +134,17 @@ export function applyContinuation(ctx,type,coreChat,timing=null){
  if(Number.isInteger(coreLast.index)&&coreLast.index!==expectedIndex){
   return skip('не совпала последняя реплика контекста');
  }
- if(job.ordinary){job.armed=true;return false;}
+ job.index=ctx.chat.length-(job.mode==='swipe'?1:0);
+ if(job.ordinary){
+  job.armed=true;
+  job.canResume=allowInitiative&&clean(coreLast.mes)===clean(ctx.chat[job.index-1]?.mes);
+  return false;
+ }
+ job.reopen=allowInitiative&&timing?.reopen?timing:null;
  job.anchor=clean(coreLast.mes);
  job.request=buildRequest(job,timing);
  job.pause=timing?(timing.reopen?' После паузы · ':' Вдогонку · ')+timing.elapsed:'';
- job.drafts={count:job.drafts.count};
+ if(!job.reopen)job.drafts={count:job.drafts.count};
  job.armed=true;return true;
 }
 export function finalizeContinuation(ctx,data,dryRun=false){
@@ -130,11 +152,25 @@ export function finalizeContinuation(ctx,data,dryRun=false){
  if(!same(ctx))return skip('изменился чат или контекст');
  if(!job.armed||!Array.isArray(data?.prompt))return skip('нет подготовленного контекста Chat Completion');
  if(job.ordinary){
+  const plan=job.canResume&&resumeInitiative(data,ctx.chat,job.index,job.id,job.drafts);
+  if(plan){
+   job.plan=plan;job.applied=true;
+   diagnostic='Свой замысел · ответ '+plan.step+' из 2.';
+   return false;
+  }
   const applied=attachCue(data,job.drafts);
-  diagnostic=applied?'Обычный ответ · учтены варианты без передачи их текста.':'Обычный ответ · нет блока Evening 2.';
+  diagnostic=job.parent?'Обычный ответ · без привязки к замыслу.':applied?'Обычный ответ · учтены варианты без передачи их текста.':'Обычный ответ · нет блока Evening 2.';
   job=null;
   return false;
  }
+ if(job.reopen){
+  job.plan=startInitiative(data,ctx.chat,job.index,job.id);
+  if(job.plan){
+   job.pause+=' · Свой замысел';
+   job.request=afterPause(job,job.reopen);
+  }
+ }
+ job.drafts={count:job.drafts.count};
  data.prompt=[...data.prompt,{role:'user',content:job.request}];
  job.applied=true;
  diagnostic=labels[job.mode]+': служебный ход добавлен в конец запроса.'+job.pause;
@@ -144,8 +180,16 @@ export function verifyContinuation(ctx,data){
  if(!job?.applied||job.checked)return false;
  if(!sameScope(ctx))return skip('изменился чат или контекст');
  const messages=data?.messages;
+ if(job.ordinary){
+  job.checked=true;
+  job.verified=Array.isArray(messages)&&messages.some(m=>m.role==='system'&&textPart(m).includes(job.plan.motive));
+  if(!job.verified)diagnostic='Замысел в клиентском запросе не подтверждён.';
+  return false;
+ }
  const verified=Array.isArray(messages)&&messages.at(-1)?.role==='user'&&textPart(messages.at(-1))===job.request;
  job.checked=true;
+ job.verified=verified&&!!job.plan&&messages.some(m=>m.role==='system'&&textPart(m).includes(job.plan.motive));
+ if(job.plan&&!job.verified)job.pause=job.pause.replace(' · Свой замысел',' · Замысел не подтверждён');
  diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Проанализировано черновиков: '+job.drafts.count+'. Предыдущая реплика: '+anchorStatus(messages,job.anchor)+'.'+job.pause:': итоговый пользовательский ход не подтверждён в клиентском запросе.');
  return verified;
 }

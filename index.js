@@ -63,7 +63,7 @@ globalThis.nocturneSuiteGenerationInterceptor=async function(chat, _contextSize,
     if(!valid()){clearSuite(context());return;}
     try { placeCurrentBlocks(context(),type,chat); }
     catch { console.warn('[Nocturne] Keeping default prompt positions.'); }
-    try { applyContinuation(ctx,type,chat,timing && active(ctx) ? timing : null); } catch(e) {clearContinuation(ctx);console.warn('[Nocturne] Follow-up skipped:',e);}
+    try { applyContinuation(ctx,type,chat,timing && active(ctx) ? timing : null,active(ctx)); } catch(e) {clearContinuation(ctx);console.warn('[Nocturne] Follow-up skipped:',e);}
 };
 let reportRevision=0;
 function showRequest(text=''){
@@ -108,7 +108,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.8.1</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.8.2</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Gemini Flash</h4>
     <div data-noc="prefix-warning" hidden><span style="display:block;font-size:.95em;line-height:1.45"></span>
     <button type="button" class="menu_button" style="width:100%" >Очистить только &lt;think&gt;</button></div>
@@ -118,7 +118,7 @@ function mount() {
     <h4>Time Awareness</h4><label class="checkbox_label"><input type="checkbox" data-noc="enabled"> Включить временной контекст</label>
     <div data-noc="character"></div><label class="checkbox_label"><input type="checkbox" data-noc="bind"> Передавать время для этой карточки в разрешённых чатах</label>
     <label class="checkbox_label"><input type="checkbox" data-noc="history"> Даты в истории, смена дня и паузы от 3 часов</label>
-    <small data-noc="status"></small><h4>Продолжение переписки</h4><small>Если время включено, через ${REOPEN_MINUTES} минут после реплики персонажа пустая отправка просит его написать первым после паузы. До этого он может дописать вдогонку.</small><br><small data-noc="followup-status" role="status"></small><div><button type="button" class="menu_button" data-noc="check">Проверить контекст без API</button></div>
+    <small data-noc="status"></small><h4>Продолжение переписки</h4><small>Если время включено, через ${REOPEN_MINUTES} минут после реплики персонажа пустая отправка просит его написать первым после паузы. До этого он может дописать вдогонку. С Evening 2.2 у нового разговора может быть общий замысел на два ответа, до 30 минут.</small><br><small data-noc="followup-status" role="status"></small><div><button type="button" class="menu_button" data-noc="check">Проверить контекст без API</button></div>
     <details><summary data-noc="preview-title">Диагностика</summary><pre data-noc="preview" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto">Нет активной инъекции.</pre></details>
     <details data-noc="reasoning-probe"><summary>Диагностика DeepSeek</summary><small>Одноразово читает копию ответа текущего запроса Tavern. Не сохраняет и не отправляет данные дополнительно. Включай перед новым свайпом; streaming должен быть выключен.</small><button type="button" class="menu_button" data-noc="probe-start">Проверить следующий ответ DeepSeek</button><button type="button" class="menu_button" data-noc="probe-cancel">Очистить / отменить</button><pre data-noc="probe-result" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto">Нет проверки.</pre></details><small>Время берётся с устройства и из меток чата. Проверка продолжения показывает данные до преобразования на сервере Таверны.</small></div></div>`;
     parent.append(el);
@@ -127,7 +127,7 @@ function mount() {
         const ctx=context(),s=settings(ctx),c=character(ctx);
         if(k==='bind'&&c) s.characters=e.target.checked?[...new Set([...s.characters,c.avatar])]:s.characters.filter(a=>a!==c.avatar);
         else if(k!=='bind')s[k]=e.target.checked;
-        ctx.saveSettingsDebounced();clearTime(ctx);refreshPanel();refreshTheme(true);updatePreview(null,'Диагностика');
+        ctx.saveSettingsDebounced();clearTime(ctx);if(!active(ctx))clearContinuation(ctx);refreshPanel();refreshTheme(true);updatePreview(null,'Диагностика');
     });
     el.querySelector('[data-noc="check"]').addEventListener('click',()=>{
         const ctx=context();
@@ -174,6 +174,6 @@ function init(){
     document.addEventListener('input',e=>{if(e.target?.id==='start_reply_with')syncPrefix();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.8.1 loaded');
+    console.info('[Nocturne] Suite 0.8.2 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
