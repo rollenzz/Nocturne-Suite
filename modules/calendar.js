@@ -1,5 +1,5 @@
 import {suiteActive} from './scope.js';
-import {localDate,dayNumber,cycleInfo,validatePeriod,validTime,dueEvents,calendarContext,monthCells,WEEKDAYS,validateRoutine,activeRoutines,upcomingEvents} from './calendar-core.js';
+import {localDate,dayNumber,cycleInfo,validatePeriod,validTime,dueEvents,calendarContext,monthCells,WEEKDAYS,validateRoutine,activeRoutines,sharedSchedule,upcomingEvents} from './calendar-core.js';
 const KEY='nocturne_suite_calendar';
 const ctx=()=>globalThis.SillyTavern.getContext();
 const avatar=c=>!c.groupId&&c.characterId!=null?c.characters?.[c.characterId]?.avatar:null;
@@ -40,7 +40,10 @@ function render(){
  $('share-events').checked=!!share.events;$('share-cycle').checked=!!share.cycle;
  $('share-events').disabled=!id;$('share-cycle').disabled=!id;
  $('event-context-status').textContent=!id?'Выбери личный чат.':!share.events?'Передача событий выключена для этой карточки.':'В контекст попадёт событий: '+upcomingEvents(d.events,today).length+' (сегодня и следующие 7 дней).';
- $('share-routine').checked=!!share.routine;$('share-routine').disabled=!id;renderRoutine();
+ $('share-routine').checked=!!share.routine;$('share-routine').disabled=!id;
+ $('share-ended').checked=share.routine===true&&share.ended===true;
+ $('share-ended').disabled=!id||share.routine!==true;
+ renderRoutine();
  $('scope').textContent=id?'Передача текущей карточке: '+(c.characters?.[c.characterId]?.name||id):'Выбери личный чат для передачи контекста.';
  const cycle=cycleInfo(d.periods,today,d.defaultLength);
  $('cycle-info').textContent=cycle?'День цикла: '+cycle.day+' · '+(cycle.active?'начало отмечено, окончание '+(cycle.end||'не указано'):'менструация закончилась')+' · следующая ориентировочно '+cycle.next+(cycle.remaining<0?' (расчётная дата прошла)':'')+' · '+(cycle.samples?'среднее '+cycle.length+' дн. по '+cycle.samples+' интервалам':'заданная длина '+cycle.length+' дн.'):'Отметь дату начала первой менструации.';
@@ -82,7 +85,10 @@ function resetRoutine(){
  $('rsave').textContent='Добавить в расписание';
 }
 function renderRoutine(){
- const d=data(),active=new Set(activeRoutines(d.routines).map(r=>r.id));
+ const d=data(),now=new Date(),active=new Set(activeRoutines(d.routines,now).map(r=>r.id));
+ const c=ctx(),share=sharing(c),schedule=sharedSchedule(d.routines,share,now);
+ const count=schedule.active.length+schedule.ended.length;
+ $('routine-context-status').textContent=!avatar(c)?'Открой личный чат.':!suiteActive(c)?'Nocturne выключен в этом чате.':!share.routine?'Расписание выключено для этой карточки.':!count?'Сейчас нет разрешённых интервалов для передачи.':'Сейчас по плану · '+schedule.active.length+'  /  Уже закончилось · '+schedule.ended.length;
  const list=$('rlist');list.replaceChildren();
  if(!d.routines.length)list.append(el('small','Пока нет регулярных дел. Добавь, например, рабочие часы.'));
  for(const r of [...d.routines].sort((a,b)=>a.start.localeCompare(b.start))){
@@ -158,6 +164,9 @@ export function mountCalendar(parent){
  <div class="noc-card-actions"><button type="button" class="menu_button" data-ncal="psave">Сохранить период</button><button type="button" class="menu_button" data-ncal="pcancel">Очистить</button></div>
  <details><summary>История цикла</summary><div data-ncal="periods"></div></details>
  <hr><h3>Передача контекста</h3><label class="checkbox_label"><input type="checkbox" data-ncal="share-events"> События сегодня и на 7 дней вперёд</label><small data-ncal="event-context-status"></small><label class="checkbox_label"><input type="checkbox" data-ncal="share-cycle"> Данные менструального цикла</label><label class="checkbox_label"><input type="checkbox" data-ncal="share-routine"> Текущее Евино расписание</label>
+ <label class="checkbox_label"><input type="checkbox" data-ncal="share-ended"> Учитывать завершённые интервалы до полуночи</label>
+ <small>Передаются только разрешённые записи. Для ночной смены учитывается день её окончания.</small>
+ <small data-ncal="routine-context-status" role="status"></small>
  <small>По умолчанию выключено для каждой карточки. Включённые данные передаются в обычном запросе активному API. Хранятся в настройках ST на твоём сервере; в GitHub не отправляются.</small>
  <p role="status" data-ncal="status"></p>`;
  parent.append(root);resetEvent();resetPeriod();
@@ -166,7 +175,7 @@ export function mountCalendar(parent){
  $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('today').onclick=()=>{jump(localDate());resetEvent();resetPeriod();};
  $('esave').onclick=saveEvent;$('ecancel').onclick=resetEvent;$('psave').onclick=savePeriod;$('pcancel').onclick=resetPeriod;
  $('length').onchange=()=>{const v=Number($('length').value);if(Number.isInteger(v)&&v>=1&&v<=120){data().defaultLength=v;save();render();}else{message('Длина цикла должна быть от 1 до 120 дней.');$('length').value=data().defaultLength;}};
- for(const key of ['events','cycle','routine'])$('share-'+key).onchange=()=>{const c=ctx(),id=avatar(c);if(!id)return;data(c).sharing[id]={...sharing(c),[key]:$('share-'+key).checked};clearCalendar(c);save();render();};
+ for(const key of ['events','cycle','routine','ended'])$('share-'+key).onchange=()=>{const c=ctx(),id=avatar(c);if(!id)return;const next={...sharing(c),[key]:$('share-'+key).checked};if(!next.routine)next.ended=false;data(c).sharing[id]=next;clearCalendar(c);save();render();};
  const c=ctx();if(c.eventTypes.CHAT_CHANGED)c.eventSource.on(c.eventTypes.CHAT_CHANGED,()=>{clearCalendar();if(!root.hidden)render();});
  setInterval(()=>{checkReminders();if(root&&!root.hidden)renderRoutine();},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkReminders();if(!root.hidden)render();}});
  checkReminders();render();return root;

@@ -92,7 +92,8 @@ export function describeRequest(messages, meta=null) {
     const n = tail.filter(m=>m?.role==='system').length;
     const size = texts.slice(last+1).reduce((a,s)=>a+s.length,0);
     lines.push(tail.length?'После неё · '+tail.length+' (системных '+n+') · '+size+' симв.':'После неё блоков нет.');
-    if (texts[last-1]?.includes('[NOCTURNE TIME MARKER:')) lines.push('Перед репликой есть метка паузы.');
+    if (texts[last-1]?.includes('[NOCTURNE TIME MARKER:')||texts[last-1]?.includes('Дата переписки · ')) lines.push('Перед репликой есть метка времени.');
+    if (texts.some(t=>t.includes('[NOCTURNE CALENDAR CONTEXT')&&t.includes('По расписанию уже закончилось ['))) lines.push('В графике учтены завершённые интервалы.');
     for (const [i,list] of buckets.entries()) {
         if (list.length) lines.push(labels[i]+' — '+list.join(', '));
     }

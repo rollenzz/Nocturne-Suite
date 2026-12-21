@@ -46,3 +46,29 @@ test('calendar includes upcoming Saturday, weekdays, relative dates and seven-da
  assert.equal(upcomingEvents([e('2027-01-02','New year')],'2026-12-29').length,1);
  assert.equal(upcomingEvents(Array.from({length:35},(_,i)=>e('2026-12-18','Event '+i)),'2026-12-17').length,30);
 });
+test('a shared ending is optional and expires at local midnight',()=>{
+ const work=validateRoutine({title:'Смена',days:[1],start:'09:30',end:'17:00',share:true});
+ const data={routines:[work,{...work,title:'HIDDEN',share:false},{...work,title:'LATER',start:'21:00',end:'22:00'}]};
+ const at=(h,m=0,d=7)=>new Date(2026,11,d,h,m);
+ const flags={routine:true,ended:true};
+ function context(now,opts=flags){return calendarContext(data,opts,'2026-12-07',now);}
+ assert.equal(context(at(9,29)),'');
+ assert.match(context(at(16,59)),/Сейчас по плану/);
+ assert.doesNotMatch(context(at(16,59)),/уже закончилось/);
+ for(const now of [at(17),at(19,50)]){
+  const c=context(now);
+  assert.match(c,/уже закончилось .*Смена.*2026-12-07 17:00/);
+  assert.doesNotMatch(c,/Сейчас по плану|HIDDEN|LATER/);
+  for(const opts of [{routine:false,ended:true},{routine:true,ended:false},{ended:true},{routine:true}])assert.equal(context(now,opts),'');
+ }
+ assert.match(context(at(21)),/Сейчас по плану .*LATER.*\nПо расписанию уже закончилось .*Смена/);
+ assert.equal(context(at(0,0,8)),'');
+});
+test('overnight and split shifts use distinct dates and active status wins no implicit claims',()=>{
+ const data={routines:[{title:'Ночь',days:[1,2],start:'22:00',end:'03:00',share:true}]};
+ const at=(h,m=0)=>calendarContext(data,{routine:true,ended:true},'2026-12-08',new Date(2026,11,8,h,m));
+ assert.match(at(2,59),/Сейчас по плану .*2026-12-07 22:00.*2026-12-08 03:00/);
+ assert.doesNotMatch(at(2,59),/закончилось/);
+ assert.match(at(3),/уже закончилось .*2026-12-07 22:00.*2026-12-08 03:00/);
+ assert.match(at(22),/Сейчас по плану .*2026-12-08 22:00.*2026-12-09 03:00/);
+});

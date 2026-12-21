@@ -85,7 +85,7 @@ function chronology(rows, length, now, cfg) {
             const refs=[...terms].map(word=>'«'+word+'» = '+isoDay(n+relatives.get(word)));
             parts.push('в следующей реплике '+who+' '+refs.join(', '));
         }
-        result.push({depth,text:'[NOCTURNE TIME MARKER: '+parts.join(' · ')+']'});
+        result.push({depth,text:'Дата переписки · '+parts.join(' · ')});
     }
     return result.reverse();
 }
@@ -133,7 +133,8 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, setting
     if (latest?.m.is_user && valid(lastAssistant) && valid(lastUser) && lastAssistant.ms <= lastUser.ms) lines.push(`Между предыдущей репликой персонажа и текущим входящим сообщением: ${elapsed(lastAssistant,lastUser)}`);
     const today=day(now);
     lines.push(`Сегодня = ${p.date}, вчера = ${isoDay(today-1)}, позавчера = ${isoDay(today-2)}, завтра = ${isoDay(today+1)}.`);
-    lines.push('В истории день отсчитывается от даты самой реплики. Отдельно различай дату сообщения, дату события и его статус. Прошлый план не становится делом сегодняшнего дня и не подтверждает, что оно состоялось. Для переноса, повтора или завершения нужна опора в переписке. Служебные даты оставь за кадром.');
+    lines.push('В истории день отсчитывается от даты самой реплики. Отдельно различай дату сообщения, дату события и его статус. Прошлый план не становится делом сегодняшнего дня и не подтверждает, что оно состоялось. Для переноса, повтора или завершения нужна опора в переписке. Строки о дате переписки и расписании нужны только для ориентира. Никогда не копируй их в ответ.');
+    lines.push('Занятие из старой реплики могло давно закончиться. Не придумывай продолжение дел, усталость или необходимость перерыва по прошлым сообщениям.');
     lines.push('Это справочные метки переписки, не сведения о занятиях, сне, местоположении или причинах молчания. Не делай выводов об этом по времени. Используй данные только по смыслу разговора; не упоминай время без повода.');
     lines.push('[/NOCTURNE TIME CONTEXT]');
     const markers = cfg.history ? chronology(rows,chat.length,now,cfg) : [];

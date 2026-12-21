@@ -39,6 +39,7 @@ export function draftProfile(row,exchange=[]){
   latestQuestion:drafts[0]?.includes('?')||false,
   latestGuess:supposition.test(drafts[0]||''),
   guess:some(supposition),
+  coaching:some(/(?:^|[^\p{L}])(?:отложи|выдохни|откинься|переведи дыхание|закрой глаза|сделала перерыв|отвлекись|бросишь свои|отдыхай|ложись|иди уже|оставь работу)(?!\p{L})/iu),
   advice:some(/(?:^|\s)(?:не забудь|иди уже|тебе (?:надо|нужно|стоит)|ложись|отдохни|засыпай|не вздумай|отдыхай|поешь)(?:[\s,.!?]|$)/iu),
   long:drafts.length>0&&drafts.every(t=>words(t).length>=15)};
 }
@@ -46,6 +47,7 @@ export function draftProfile(row,exchange=[]){
 // Repetition and dialogue intent, never a variant number, determine the cue.
 export function retryCue(d){
  if(!d?.count)return '';
+ if(d.coaching)return 'Если она откликнулась на твоё приглашение, продолжи свою затею. Её внимание уже у тебя. Оставь за кадром распоряжения, упражнения и догадки о том, чем она занята. Если она прямо просит помощи, ответь по существу.';
  if(d.meta)return 'Откликнись прямо на то, что она сказала. Сам диалог уже показывает твой интерес.';
  if(d.story&&d.repeated)return 'Если она спрашивает о твоём дне, придерживайся его даты. Можно поделиться впечатлением без новой истории о ком-то ещё.';
  if(d.repeated&&d.latestQuestion)return 'Для игры или болтовни ответь на её ход своим, без поиска ещё одной подробности.';

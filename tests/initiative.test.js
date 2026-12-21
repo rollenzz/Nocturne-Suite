@@ -110,3 +110,12 @@ test('new slot with the same wording cannot inherit an old plan',t=>{
  ctx.chat.at(-1).swipe_id++;
  assert.equal(run({input:'конечно'}).system,marker);
 });
+test('a discarded instruction to rest diverts the retry without disclosing any draft',t=>{
+ const {run}=fixture(t);
+ const idea=motive(run({output:'Есть секунда?'}).system);
+ run({input:'угу',output:'Отложи всё, выдохни. PRIVATE'});
+ const different=run({mode:'swipe'});
+ assert.ok(different.system.includes(idea));
+ assert.match(different.system,/распоряжения/);
+ assert.doesNotMatch(JSON.stringify(different.api),/PRIVATE/);
+});

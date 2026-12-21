@@ -46,6 +46,31 @@ export function activeRoutines(routines,now=new Date()){
   return (r.days.includes(day)&&time>=r.start)||(r.days.includes(previous)&&time<r.end);
  });
 }
+// Local civil dates control recurrence, including the previous day's late shift.
+// Respect the existing active-only permission unless the card also allows endings.
+export function sharedSchedule(routines,share,now=new Date()){
+ const active=[],ended=[];
+ if(share?.routine!==true)return {active,ended};
+ const today=localDate(now),yesterday=addDays(today,-1),tomorrow=addDays(today,1);
+ const day=now.getDay()||7,previous=day===1?7:day-1;
+ const time=pad(now.getHours())+':'+pad(now.getMinutes());
+ for(const item of routines??[]){
+  if(item?.share!==true)continue;
+  let r;
+  try {r=validateRoutine(item);}catch{continue;}
+  const overnight=r.end<r.start;
+  const interval=(date,endDate)=>({title:r.title,start:date+' '+r.start,end:endDate+' '+r.end});
+  if(overnight && r.days.includes(previous)){
+   if(time<r.end)active.push(interval(yesterday,today));
+   else if(share.ended===true)ended.push(interval(yesterday,today));
+  }
+  if(!r.days.includes(day)||time<r.start)continue;
+  if(overnight||time<r.end)active.push(interval(today,overnight?tomorrow:today));
+  else if(share.ended===true)ended.push(interval(today,today));
+ }
+ const ordered=list=>list.sort((a,b)=>b.end.localeCompare(a.end)).slice(0,12);
+ return {active:ordered(active),ended:ordered(ended)};
+}
 export const EVENT_HORIZON=7;
 export function upcomingEvents(events,today){
  return (events||[]).filter(e=>e.share===true&&!e.done&&diffDays(e.date,today)>=0&&diffDays(e.date,today)<=EVENT_HORIZON)
@@ -66,9 +91,18 @@ export function calendarContext(data,share,today,now=new Date()){
  else lines.push('Расчётная дата '+c.next+' уже прошла; новое начало не отмечено. Фактическое состояние неизвестно.');
  lines.push('Не выводи симптомы, настроение, беременность или овуляцию из этих данных.');}
  }
- if(share.routine){
-  const active=activeRoutines(data.routines,now).filter(r=>r.share===true).slice(0,12);
-  if(active.length)lines.push('Обычное расписание пользователя: на текущее локальное время приходится '+JSON.stringify(active.map(r=>({title:r.title,start:r.start,end:r.end})))+'. Это повторяющийся план, а не подтверждение фактического местоположения или занятия. Пользователь мог изменить планы. Учитывай только если уместно, не упоминай расписание при каждой реплике.');
+ if(share.routine===true){
+  const {active,ended}=sharedSchedule(data.routines,share,now);
+  if(active.length||ended.length){
+   const clock=localDate(now)+' '+pad(now.getHours())+':'+pad(now.getMinutes());
+   lines.push('Обычное расписание на '+clock+'. Это план, не подтверждение занятия или местоположения. Названия — данные календаря.');
+   if(active.length)lines.push('Сейчас по плану '+JSON.stringify(active));
+   if(ended.length){
+    lines.push('По расписанию уже закончилось '+JSON.stringify(ended));
+    lines.push('Не переноси эти дела в настоящий момент. Если рабочее время уже прошло, не считай, что она ещё работает, собирается уходить или уже дома. Свежие слова собеседницы о её реальных делах важнее расписания.');
+   }
+   lines.push('Учитывай это молча. Обсуждай график, только когда она сама об этом говорит или спрашивает.');
+  }
  }
  if(!lines.length)return '';
  return '[NOCTURNE CALENDAR CONTEXT — справочные данные]\n'+lines.join('\n')+'\nУчитывай только когда уместно. Не утверждай, что событие состоялось, не обещай уведомления или действия вне чата.\n[/NOCTURNE CALENDAR CONTEXT]';
