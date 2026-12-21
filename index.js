@@ -1,3 +1,5 @@
+import {initMessenger} from './modules/messenger.js';
+import {prepareMessenger,finishMessenger} from './modules/messenger-core.js';
 import {finishTurn,prepareTurn,cancelTurn} from './modules/turn.js';
 import {protectFlash,showPrefix} from './modules/flash-prefix.js';
 import {placeCurrentBlocks,liveReport,savedReport} from './modules/gemini.js';
@@ -112,7 +114,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.8.4</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.9.0</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Gemini Flash</h4>
     <div data-noc="prefix-warning" hidden><span style="display:block;font-size:.95em;line-height:1.45"></span>
     <button type="button" class="menu_button" style="width:100%" >Очистить только &lt;think&gt;</button></div>
@@ -151,6 +153,7 @@ function mount() {
 function init(){
     const ctx=context();settings(ctx);mount();initTheme();initMusic();
     const on=(name,fn)=>{if(ctx.eventTypes[name])ctx.eventSource.on(ctx.eventTypes[name],fn);};
+    initMessenger(on);
     on('WORLDINFO_ENTRIES_LOADED',groups=>filterMemoryLore(context(),groups));
     window.addEventListener('nocturne:scope-changed',()=>{showRequest();clearSuite();cancelReasoningProbe();const p=document.querySelector('[data-noc="probe-result"]');if(p)p.textContent='Нет проверки.';refreshPanel();updatePreview(null,'Диагностика');});
     on('GENERATION_STARTED',(type,options,dryRun)=>{if(!dryRun){cancelTurn();lastClient=null;}clearTime();clearCalendar();clearStickers();clearMusic();if(!dryRun)beginContinuation(context(),type,options,false,document.querySelector('#send_textarea')?.value??'');updateFollowupStatus();});
@@ -161,6 +164,7 @@ function init(){
             const prefix=protectFlash(context(),data);
             prepareTurn(context(),data);
             verifyContinuation(context(),data);
+            prepareMessenger(context(),data);
             updateFollowupStatus();
             showPrefix(context(),document.getElementById(PANEL));
             const report=liveReport(data);
@@ -172,6 +176,9 @@ function init(){
     });
     on('MESSAGE_RECEIVED',(i,type)=>{
         try{finishTurn(context(),i,type);}catch{console.warn('[Nocturne] Reply format check skipped.');}
+    });
+    on('MESSAGE_RECEIVED',(i,type)=>{
+        try{finishMessenger(context(),i,type);}catch{console.warn('[Nocturne] Messenger skipped.');}
     });
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'ended');updateFollowupStatus();});
     on('GENERATION_STOPPED',()=>{cancelTurn();clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'stopped');updateFollowupStatus();});
@@ -185,6 +192,6 @@ function init(){
     document.addEventListener('input',e=>{if(e.target?.id==='start_reply_with')syncPrefix();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.8.4 loaded');
+    console.info('[Nocturne] Suite 0.9.0 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

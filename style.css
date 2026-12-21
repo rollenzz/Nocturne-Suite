@@ -796,3 +796,67 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 }
 #nocturne-dashboard #nocturne-memory-alpha small:not([hidden]) { display: block }
 #nocturne-dashboard #nocturne-memory-alpha button.menu_button[hidden] { display: none !important }
+
+/* Messenger · action layers remain outside Tavern's editable text. */
+#chat.noc-messenger .mes_text:not(:has(textarea)){
+ touch-action:pan-y pinch-zoom;-webkit-touch-callout:none;
+ position:relative;translate:var(--noc-offset,0) 0;transition:translate .24s cubic-bezier(.15,.83,.34,1.14);
+}
+@media (pointer:coarse){
+ #chat.noc-messenger .mes_text:not(:has(textarea)){user-select:none;-webkit-user-select:none}
+}
+#chat.noc-messenger .mes_text.noc-pulling{transition:none!important;overflow:visible!important}
+#chat.noc-messenger .mes_text.noc-pulling::after{
+ content:'↩';display:grid;place-items:center;position:absolute;left:calc(100% + 6px);top:calc(50% - 15px);
+ width:30px;height:30px;line-height:1;font-size:19px;border-radius:50%;background:#464449;color:white;opacity:.5;
+ pointer-events:none;transition:opacity .12s,background .12s;
+}
+#chat.noc-messenger .mes_text.noc-armed::after{opacity:1;background:#953d49}
+#chat.noc-messenger .noc-jump .mes_text{outline:2px solid #ee9b9f!important;outline-offset:2px}
+#chat.noc-messenger .noc-message-time{order:3}
+#chat.noc-messenger .noc-chips{
+ display:flex;align-items:center;gap:4px;padding:0 6px;order:2;z-index:1;margin:-4px 0 0;
+}
+#chat.noc-messenger .noc-chip,#noc-reactions button,#noc-reply-bar button,#chat.noc-messenger .noc-quote{
+ appearance:none;box-sizing:border-box;font-family:inherit;cursor:pointer;text-shadow:none;color:#f8f6f7;
+ box-shadow:none;border:0;margin:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+#chat.noc-messenger .noc-chip{
+ display:flex;align-items:center;border:2px solid var(--noc-background,#141416);
+ background:#39383d;min-height:28px;padding:2px 8px;line-height:1.2;font-size:15px;border-radius:18px;
+}
+#chat.noc-messenger .noc-chip[aria-pressed=true],#noc-reactions button[aria-pressed=true]{background:#73343e}
+#chat.noc-messenger .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes) .mes_block.noc-react-only>.mes_text:not(.inline_media):not(:has(.edit_textarea)){
+ width:1px!important;height:1px!important;opacity:0!important;overflow:hidden!important;padding:0!important;pointer-events:none;
+}
+#chat.noc-messenger .noc-quote,#noc-reply-bar .noc-quote{
+ display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:6px 12px;min-width:0;
+ background:#fff1f110;border-inline-start:3px solid #c87680;text-align:start;border-radius:4px 12px 12px 4px;
+ max-width:min(83%,620px);font-size:13px;line-height:1.3;margin:0 3px 3px;
+}
+#chat.noc-messenger .noc-quote:disabled{opacity:.6;cursor:default}
+:is(#chat.noc-messenger,#noc-reply-bar) .noc-quote b{color:#f3a5af;font-size:12px;font-weight:700}
+:is(#chat.noc-messenger,#noc-reply-bar) .noc-quote :is(b,span){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#noc-reply-bar{
+ display:flex;align-items:center;padding:2px 6px 6px;gap:6px;width:100%;box-sizing:border-box;min-width:0;
+}
+#noc-reply-bar .noc-quote{flex:1;max-width:none;margin:0}
+#noc-reply-bar .noc-cancel{flex:0 0 40px;height:40px;font-size:25px;padding:0;border-radius:50%;background:transparent}
+#noc-reactions{
+ position:fixed;z-index:100000;display:grid;grid-template-columns:repeat(6,1fr);gap:3px;
+ box-sizing:border-box;width:min(298px,calc(100vw - 16px));max-height:80dvh;overflow:auto;
+ padding:7px;isolation:isolate;border-radius:22px;border:1px solid #ffffff20;background:#272529f7;
+ box-shadow:0 9px 40px #0009;font-family:"Nocturne Nunito",system-ui,sans-serif;
+}
+#noc-reactions button{min-width:0;min-height:42px;border-radius:18px;font-size:23px;background:transparent;padding:0}
+#noc-reactions .noc-answer{grid-column:1/-1;background:#ffffff0b;font-size:15px;min-height:38px}
+#noc-reactions button:is(:hover,:focus-visible),#noc-reply-bar .noc-cancel:hover{background:#ffffff20}
+@media(prefers-reduced-motion:no-preference){
+ #noc-reactions,#noc-reply-bar,#chat.noc-messenger.noc-ios-motion .noc-chip{animation:noc-pop .16s ease-out}
+ @keyframes noc-pop{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}
+}
+@media(prefers-reduced-motion:reduce){
+ #chat.noc-messenger .mes_text{transition:none!important}
+}
+#chat.noc-messenger .mes:not(.last_mes):has(>.noc-react-only):not(.noc-swipe-docked){display:none!important}
+#nocturne-appearance select[data-theme-key="quickEmoji"]{font-size:18px;width:76px;min-height:34px}

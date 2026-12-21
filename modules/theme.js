@@ -1,9 +1,11 @@
+import {emojis} from './messenger-core.js';
+import {renderMessenger,deferTools} from './messenger.js';
 import {suiteActive} from './scope.js';
 import {mountMusic} from './music.js';
 import {parseTimestamp,localParts} from './time.js';
 // Presentation only: never alters a saved message or an API request.
 const ctx=()=>globalThis.SillyTavern.getContext();
-export const DEFAULT_THEME={enabled:true,avatars:false,animations:true,timestamps:true,userColor:'#551616',characterColor:'#303033',background:'#141416'};
+export const DEFAULT_THEME={enabled:true,messenger:true,quickEmoji:emojis[0],avatars:false,animations:true,timestamps:true,userColor:'#551616',characterColor:'#303033',background:'#141416'};
 function config(c=ctx()){
  const root=c.extensionSettings;root.nocturne_suite??={};root.nocturne_suite.theme??={cards:{}};
  root.nocturne_suite.theme.cards??={};
@@ -69,6 +71,7 @@ function layoutSwipes(){
   row.classList.toggle('noc-swipe-docked',dock);
  }
  renderTimestamps();
+ renderMessenger(chat);
  // Allow the footer to grow at the bottom, without pulling a reader out of history.
  if(atBottom&&chat.scrollHeight>height)chat.scrollTop=chat.scrollHeight;
 }
@@ -76,9 +79,11 @@ function toggleMessageTools(e){
  if(!chat?.classList.contains('noc-ios')||e.defaultPrevented||e.target.closest('a,button,input,textarea,select,summary,[contenteditable="true"]')||globalThis.getSelection?.()?.isCollapsed===false)return;
  const bubble=e.target.closest('.mes_text'),row=bubble?.closest('.mes[is_user]');
  if(!row||row.getAttribute('is_system')==='true')return;
- const open=!row.classList.contains('noc-tools-open');
- for(const other of chat.querySelectorAll('.noc-tools-open'))other.classList.remove('noc-tools-open');
- row.classList.toggle('noc-tools-open',open);scheduleLayout();
+ deferTools(bubble,()=>{
+  const open=!row.classList.contains('noc-tools-open');
+  for(const other of chat.querySelectorAll('.noc-tools-open'))other.classList.remove('noc-tools-open');
+  row.classList.toggle('noc-tools-open',open);scheduleLayout();
+ });
 }
 function rows(el){return [...el.querySelectorAll('.mes[mesid]')];}
 function markExisting(){if(chat)for(const m of rows(chat))seen.add(m);}
@@ -163,7 +168,7 @@ export function refreshTheme(reset=false){
   root.querySelector('[data-theme-scope]').textContent=sc?'Карточка: '+sc.name:'Открой личный чат персонажа.';
   for(const input of root.querySelectorAll('[data-theme-key]')){
    input.disabled=!sc;const value=sc?.settings[input.dataset.themeKey]??DEFAULT_THEME[input.dataset.themeKey];
-   if(input.type==='checkbox')input.checked=!!value;else input.value=color(value,DEFAULT_THEME[input.dataset.themeKey]);
+   if(input.type==='checkbox')input.checked=!!value;else if(input.tagName==='SELECT')input.value=emojis.includes(value)?value:emojis[0];else input.value=color(value,DEFAULT_THEME[input.dataset.themeKey]);
   }
  }
 }
@@ -173,6 +178,9 @@ export function mountTheme(parent){
  root.innerHTML=`<h3>Оформление</h3><small data-theme-scope></small>
  <div class="noc-settings-group">
  <label class="checkbox_label"><span>Режим мессенджера</span><input type="checkbox" data-theme-key="enabled"></label>
+ <label class="checkbox_label"><span>Реакции и ответы</span><input type="checkbox" data-theme-key="messenger"></label>
+ <label class="checkbox_label"><span>Двойной тап</span><select data-theme-key="quickEmoji">${emojis.map(e=>'<option>'+e+'</option>').join('')}</select></label>
+ <small>Удерживай сообщение для выбора реакции. Коротко потяни влево, чтобы ответить. Длинный свайп листает варианты. Реакции и цитаты передаются модели при следующем запросе.</small>
  <label class="checkbox_label"><span>Показывать аватарки</span><input type="checkbox" data-theme-key="avatars"></label>
  <label class="checkbox_label"><span>Анимации сообщений</span><input type="checkbox" data-theme-key="animations"></label>
  <label class="checkbox_label"><span>Время под сообщениями</span><input type="checkbox" data-theme-key="timestamps"></label>
