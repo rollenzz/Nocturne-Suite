@@ -1,3 +1,5 @@
+import {feedback} from './messenger-core.js';
+import {REOPEN_MINUTES} from './time.js';
 import {startInitiative,resumeInitiative,resetInitiatives,delivered,hasInitiative} from './initiative.js';
 import {clean,opening,draftProfile,attachCue} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
@@ -24,7 +26,19 @@ function afterPause(job,timing){
   d.repeated?'Сверни привычный сюжет до короткого личного обращения.':'',
  ].filter(Boolean).join(' ');
 }
+function reactionRequest(job,timing){
+ const {emoji,last,at}=job.feedback;
+ const age=Date.now()-at;
+ const late=timing?.reopen&&(!at||age<0||age>=REOPEN_MINUTES*60000);
+ return [
+  '[NOCTURNE:REACTION] Она уже ответила на '+(last?'твоё последнее сообщение':'одно из твоих предыдущих сообщений')+' реакцией '+emoji+'.',
+  late?'С тех пор была пауза. Учти её отклик, когда пишешь снова.':'Теперь твой ход. Подхвати этот отклик в контексте ваших слов. Может хватить пары слов.',
+  'Смысл эмодзи зависит от вашей игры. Не приписывай ей буквальные эмоции, намерения или согласие. Обойдись без пересказа, объяснения смайлика и напоминаний про ожидание.',
+  job.mode==='normal'?'':'Попробуй другой ход в ответ на ту же реакцию.'
+ ].filter(Boolean).join(' ');
+}
 function buildRequest(job,timing){
+ if(job.feedback)return reactionRequest(job,timing);
  if(timing?.reopen)return afterPause(job,timing);
  const caution=timing?.staleUser?' С её последнего сообщения прошло '+timing.sinceUser+' Её занятие за это время могло измениться. Не исходи из того, что она всё ещё делает то же самое.':'';
  if(job.mode==='normal')return REQUEST+caution;
@@ -140,10 +154,11 @@ export function applyContinuation(ctx,type,coreChat,timing=null,allowInitiative=
   job.canResume=allowInitiative&&clean(coreLast.mes)===clean(ctx.chat[job.index-1]?.mes);
   return false;
  }
- job.reopen=allowInitiative&&timing?.reopen?timing:null;
+ job.feedback=feedback(ctx,job.index);
+ job.reopen=!job.feedback&&allowInitiative&&timing?.reopen?timing:null;
  job.anchor=clean(coreLast.mes);
  job.request=buildRequest(job,timing);
- job.pause=timing?(timing.reopen?' После паузы · ':' Вдогонку · ')+timing.elapsed:'';
+ job.pause=job.feedback?' Ответ на реакцию '+job.feedback.emoji+'.':timing?(timing.reopen?' После паузы · ':' Вдогонку · ')+timing.elapsed:'';
  if(!job.reopen)job.drafts={count:job.drafts.count};
  job.armed=true;return true;
 }

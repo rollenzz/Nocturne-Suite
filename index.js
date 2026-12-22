@@ -1,5 +1,5 @@
 import {initMessenger} from './modules/messenger.js';
-import {prepareMessenger,finishMessenger} from './modules/messenger-core.js';
+import {feedback,prepareMessenger,finishMessenger} from './modules/messenger-core.js';
 import {finishTurn,prepareTurn,cancelTurn} from './modules/turn.js';
 import {protectFlash,showPrefix} from './modules/flash-prefix.js';
 import {placeCurrentBlocks,liveReport,savedReport} from './modules/gemini.js';
@@ -41,11 +41,15 @@ export function clearTime(ctx=context()) {
         if(key.startsWith(PREFIX)) delete ctx.extensionPrompts[key];
     }
 }
-function build(ctx,chat) {return buildTimeContext(chat,{settings:settings(ctx),legacyParser:ctx.timestampToMoment});}
+function build(ctx,chat,type) {
+    const end=ctx.chat.length-(type==='swipe'?1:0);
+    const reacted=chat.at(-1)?.is_user===false&&!!feedback(ctx,end);
+    return buildTimeContext(chat,{settings:settings(ctx),legacyParser:ctx.timestampToMoment,reacted});
+}
 function applyTime(ctx,chat,type) {
     clearTime(ctx);
     if(!active(ctx)||!ALLOWED.has(type||'normal')||!Array.isArray(chat)) return;
-    const data=build(ctx,chat);
+    const data=build(ctx,chat,type);
     ctx.setExtensionPrompt(CURRENT,data.current,0,0,false,0);
     updatePreview(data,'Последняя фактическая инъекция (до сборки API-запроса)');
     return data.followup;
@@ -114,7 +118,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.9.0</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.9.1</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Gemini Flash</h4>
     <div data-noc="prefix-warning" hidden><span style="display:block;font-size:.95em;line-height:1.45"></span>
     <button type="button" class="menu_button" style="width:100%" >Очистить только &lt;think&gt;</button></div>
@@ -192,6 +196,6 @@ function init(){
     document.addEventListener('input',e=>{if(e.target?.id==='start_reply_with')syncPrefix();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.9.0 loaded');
+    console.info('[Nocturne] Suite 0.9.1 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

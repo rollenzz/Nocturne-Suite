@@ -96,7 +96,7 @@ function chronology(rows, length, now, cfg) {
     return result.reverse();
 }
 
-export function buildTimeContext(chat, { now = Date.now(), legacyParser, settings = DEFAULT_TIME } = {}) {
+export function buildTimeContext(chat, { now = Date.now(), legacyParser, reacted = false, settings = DEFAULT_TIME } = {}) {
     const p = localParts(now);
     const cfg = {...DEFAULT_TIME, ...settings};
     const rows = chat.map((m,i) => ({m,i,ms:parseTimestamp(m?.send_date,legacyParser)}))
@@ -131,7 +131,8 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, setting
         lines[2] = `Текущее входящее сообщение: ${valid(lastUser) ? stamp(lastUser.ms) : 'нет достоверной метки'}.`;
         lines.push(`Интервал от предыдущего сообщения пользователя до текущего: ${prevUser ? elapsed(prevUser,lastUser) : 'нет предыдущего сообщения в этом чате'}`);
     } else if (lastUser) {
-        lines.push(`С последней реплики пользователя до текущего момента: ${valid(lastUser) ? duration(now-lastUser.ms) : 'неизвестно'}\nНового пользовательского сообщения в конце истории нет.`);
+        if(reacted)lines.push('После последнего сообщения персонажа получена реакция собеседницы. Время её последнего текста относится только к тексту.');
+        else lines.push(`С последней реплики пользователя до текущего момента: ${valid(lastUser) ? duration(now-lastUser.ms) : 'неизвестно'}\nНового пользовательского сообщения в конце истории нет.`);
     } else lines.push('Длительность паузы пользователя неизвестна.');
     if (valid(users[0])) lines.push(`Первое пользовательское сообщение в этом чате: ${localParts(users[0].ms).date}.`);
     if (valid(lastAssistant)) lines.push(`Последняя сохранённая реплика персонажа: ${stamp(lastAssistant.ms)}.`);

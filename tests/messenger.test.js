@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setChatAllowed,setGlobalEnabled} from '../modules/scope.js';
-import {toggleReaction,info,indexChat,linkReply,prepareMessenger,finishMessenger,quickEmoji,cancelMessenger} from '../modules/messenger-core.js';
+import {emojis,feedback,pinVisibleReactions,savedEmoji,toggleReaction,info,indexChat,linkReply,prepareMessenger,finishMessenger,quickEmoji,cancelMessenger} from '../modules/messenger-core.js';
 
 let clock=0;
 function message(is_user,mes){
@@ -25,14 +25,14 @@ function receive(c,value,type='normal'){
 }
 test('double tap toggles or replaces one reaction, user quote and reactions survive reload and reindex',()=>{
  const c=setup(),[,bot,user]=c.chat;
- assert.equal(quickEmoji(c),'❤️');
+ assert.equal(quickEmoji(c),'❤');
  assert.equal(toggleReaction(bot,'<script>'),false);
  toggleReaction(bot,'❤️');toggleReaction(bot,'❤️');assert.equal(info(bot).mine,null);
- toggleReaction(bot,'😏');toggleReaction(bot,'🔥');
+ toggleReaction(bot,'😏');toggleReaction(bot,'😎');
  assert.ok(linkReply(user,bot));
  assert.deepEqual(bot.extra,bot.swipe_info[0].extra);
  const [b,u]=JSON.parse(JSON.stringify(c.chat.slice(1)));
- assert.equal(info(b).mine,'🔥');assert.equal(info(b).id,info(u).reply);
+ assert.equal(info(b).mine,'😎');assert.equal(info(b).id,info(u).reply);
  assert.equal(indexChat([b,u]).byId.get(info(u).reply),0);
  assert.equal(indexChat([u]).byId.has(info(u).reply),false);
  assert.equal(b.extra.other,1);
@@ -45,32 +45,32 @@ test('only request copies get temporary IDs, no conversation text in system, old
  assert.deepEqual(c.chat,before);assert.equal(rows[2].content,'PRIVATE BODY');
  assert.equal(data.messages.at(-1).content,'C');
  assert.match(data.messages[1].content,/m1 ↪ m2/);
- assert.match(data.messages[1].content,/реакция на m2 ❤️/);
+ assert.match(data.messages[1].content,/реакция на m2 ❤/);
  assert.doesNotMatch(data.messages[1].content,/PRIVATE/);
- const m=receive(c,'Ответ\n[REPLY:m3]\n[REACT:m1:🖤]');
+ const m=receive(c,'Ответ\n[REPLY:m3]\n[REACT:m1:👎🏻]');
  assert.equal(m.mes,'Ответ');assert.equal(m.swipes[0],m.mes);
  assert.equal(info(m).reply,info(c.chat[0]).id);
- assert.equal(indexChat(c.chat).hearts.get(info(c.chat[2]).id),'🖤');
+ assert.equal(indexChat(c.chat).hearts.get(info(c.chat[2]).id),'👎🏻');
  assert.deepEqual(m.extra,m.swipe_info[0].extra);
 });
-test('swiping or deleting a reaction-only response retracts the chip, restoring the variant brings it back',()=>{
+test('delivered reactions stay on their target through swipes, source deletion and reload',()=>{
  const c=setup();prepareMessenger(c,request(c));
  const m=receive(c,'[REACT:m1:❤]'),t=info(c.chat[2]).id;
- assert.equal(m.mes,'❤️');assert.equal(info(m).only,true);
+ assert.equal(m.mes,'❤');assert.equal(info(m).only,true);
  toggleReaction(m,'😂');
  const old=structuredClone(m);
- assert.equal(indexChat(c.chat).hearts.get(t),'❤️');
+ assert.equal(indexChat(c.chat).hearts.get(t),'❤');
  const data=request(c,'swipe');prepareMessenger(c,data);
  assert.equal(data.messages.at(-1).content,'C');
  m.swipe_id=1;m.send_date=new Date(500000);m.mes='Текст';m.swipes.push(m.mes);m.swipe_info.push({extra:structuredClone(m.extra)});
  assert.equal(info(m),null);
  finishMessenger(c,3,'swipe');
- assert.equal(info(m),null);assert.equal(indexChat(c.chat).hearts.has(t),false);
+ assert.equal(info(m),null);assert.equal(indexChat(JSON.parse(JSON.stringify(c.chat))).hearts.get(t),'❤');
  assert.deepEqual(m.swipe_info[0],old.swipe_info[0]);
  assert.equal(m.swipe_info[1].extra.nocturne_messenger,undefined);
  Object.assign(m,{swipe_id:0,mes:m.swipes[0],...structuredClone(m.swipe_info[0])});
- assert.equal(info(m).mine,'😂');assert.equal(indexChat(c.chat).hearts.get(t),'❤️');
- c.chat.pop();assert.equal(indexChat(c.chat).hearts.has(t),false);
+ assert.equal(info(m).mine,'😂');assert.equal(indexChat(c.chat).hearts.get(t),'❤');
+ c.chat.pop();assert.equal(indexChat(JSON.parse(JSON.stringify(c.chat))).hearts.get(t),'❤');
 });
 test('virtual follow-up is untouched and not addressable, multimodal parts preserved',()=>{
  const c=setup(),data=request(c);
@@ -116,4 +116,47 @@ test('regeneration accepts normal completion, leaves plain text, old swipes and 
  assert.equal(finishMessenger(c,3,'normal'),false);
  prepareMessenger(c,request(c));c.chat.push(message(false,'  Plain  '));
  assert.equal(finishMessenger(c,4,'normal'),false);assert.equal(c.chat[4].mes,'  Plain  ');
+});
+test('picker order, modifier normalization, old quick settings and removal of retired chips',()=>{
+ const c=setup(),m=c.chat[1];
+ assert.deepEqual(emojis,['❤','😏','😂','🥺','😭','💋','👍🏻','👎🏻','😡','😎']);
+ const card={quickEmoji:'👍'};
+ c.extensionSettings.nocturne_suite.theme={cards:{test:card}};
+ assert.equal(quickEmoji(c),'👍🏻');
+ card.quickEmoji='🔥';assert.equal(quickEmoji(c),'❤');
+ assert.equal(toggleReaction(m,'🔥'),false);
+ toggleReaction(m,'👍');assert.equal(info(m).mine,'👍🏻');
+ info(m).mine='🔥';assert.equal(savedEmoji(info(m).mine),'🔥');
+ assert.ok(toggleReaction(m,'🔥'));assert.equal(info(m).mine,null);
+ prepareMessenger(c,request(c));receive(c,'[REACT:m1:👎]');
+ assert.equal(info(c.chat[2]).theirs,'👎🏻');
+});
+test('a later explicit reaction replaces a pinned one; revisiting the first variant cannot roll it back',()=>{
+ const c=setup();prepareMessenger(c,request(c));
+ const first=receive(c,'Yes [REACT:m1:😏]'),id=info(c.chat[2]).id;
+ const d=request(c,'swipe');prepareMessenger(c,d);
+ assert.match(d.messages[1].content,/Твоя реакция на m1 😏/);
+ c.chat.pop();receive(c,'OK [REACT:m1:🥺]','swipe');
+ c.chat[3]=first;
+ assert.equal(indexChat(c.chat).hearts.get(id),'🥺');
+ c.chat.splice(2,1);assert.equal(indexChat(c.chat).hearts.size,0);
+});
+test('pin only visible legacy actions and never copy them to the adjacent message',()=>{
+ const c=setup();prepareMessenger(c,request(c));
+ const m=receive(c,'[REACT:m1:😂]'),target=c.chat[2];
+ delete info(target).theirs;info(m).react.emoji='🖤';
+ pinVisibleReactions(c);c.chat.pop();
+ assert.equal(info(target).theirs,'🖤');
+ assert.equal(info(c.chat[0]),null);
+});
+test('feedback follows the actual turn, can be removed, and does not repeat on a new empty send',()=>{
+ const c=setup();c.chat.push(message(false,'D'));
+ const first=c.chat[1],last=c.chat[3];
+ toggleReaction(first,'😭',last);
+ assert.equal(feedback(c).index,1);assert.equal(feedback(c).last,false);
+ c.chat.push(message(false,'E'));assert.equal(feedback(c),null);
+ assert.equal(feedback(c,4).emoji,'😭');c.chat.pop();
+ toggleReaction(first,'😭',last);assert.equal(feedback(c),null);
+ toggleReaction(last,'😭');assert.equal(feedback(c).last,true);
+ setChatAllowed(c,false);assert.equal(feedback(c),null);
 });

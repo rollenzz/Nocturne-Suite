@@ -66,7 +66,7 @@ export function protectFlash(ctx,data){
  const list=data.messages.slice();
  const last=list.at(-1);
  const endText=Array.isArray(last?.content)?last.content[0]?.text:last?.content;
- const marker=last?.role==='user'&&typeof endText==='string'&&/^\[NOCTURNE:(FOLLOWUP|RESWIPE|REOPEN)\]/.test(endText);
+ const marker=last?.role==='user'&&typeof endText==='string'&&/^\[NOCTURNE:(FOLLOWUP|RESWIPE|REOPEN|REACTION)\]/.test(endText);
  const pos=list.length-(marker?2:1);
  const candidate=list[pos];
  const prefill=!!(state.live&&pos>0&&onlyTag(firstText(candidate))&&

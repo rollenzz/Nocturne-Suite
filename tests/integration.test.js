@@ -162,3 +162,30 @@ test('system-only dates and the final scheduled-end signal survive a missing cal
  emit('end');emit('received',3,'normal');
  assert.equal(ctx.chat.at(-1).mes,'Хорошо.');
 });
+test('empty send and its alternatives treat a reaction as a response, even across a pause',async()=>{
+ const {toggleReaction}=await import('../modules/messenger-core.js');
+ const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
+ ctx.chatId='test';ctx.characterId=0;setChatAllowed(ctx,true);
+ const s=ctx.extensionSettings.nocturne_suite;
+ s.time={enabled:true,characters:['sylus.png']};s.music.enabled=false;
+ ctx.chatCompletionSettings={chat_completion_source:'vertexai',vertexai_model:'gemini-3.6-flash',use_sysprompt:true};
+ for(const mode of ['normal','swipe','regenerate']){
+  const now=Date.now();
+  const tail=[{is_user:true,send_date:now-1800000,mes:'A'},{is_user:false,send_date:now-(mode==='normal'?4:25)*60000,mes:'B?'}];
+  ctx.chat=[...tail];
+  toggleReaction(tail[1],'😭');
+  if(mode!=='normal')ctx.chat.push({is_user:false,mes:'rejected',send_date:now});
+  emit('started',mode,{},false);
+  if(mode==='regenerate')ctx.chat.pop();
+  await hook(tail.map((m,index)=>({...m,index})),8000,()=>{},mode);
+  const data={prompt:[{role:'system',content:prompts[prefix+'current'].value},{role:'user',content:'A'},{role:'assistant',content:'B?'}]};
+  emit('after',data,false);
+  const api={messages:data.prompt,type:mode,...ctx.chatCompletionSettings,model:'gemini-3.6-flash'};
+  emit('request',api);
+  assert.match(api.messages.at(-1).content,/^\[NOCTURNE:REACTION\].*😭/);
+  assert.match(followupDiagnostic(),/Ответ на реакцию 😭/);
+  assert.doesNotMatch(JSON.stringify(api.messages),/пока ничего не написала|Нового пользовательского сообщения|REOPEN|rejected|Молчание/);
+  assert.equal(api.messages.at(-2).content,'B?');
+  emit('end');
+ }
+});

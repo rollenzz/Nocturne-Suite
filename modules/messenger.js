@@ -1,5 +1,5 @@
 import {chatIdentity} from './scope.js';
-import {enabled,eligible,emojis,excerpt,indexChat,info,linkReply,quickEmoji,toggleReaction,cancelMessenger} from './messenger-core.js';
+import {enabled,eligible,emojis,excerpt,indexChat,info,linkReply,quickEmoji,toggleReaction,cancelMessenger,savedEmoji,pinVisibleReactions} from './messenger-core.js';
 
 const ctx=()=>globalThis.SillyTavern.getContext();
 const byId=id=>document.getElementById(id);
@@ -77,7 +77,7 @@ function reply(r){
 function react(r,emoji){
  closeMenu();
  const c=ctx();
- if(!live(r,c)||!toggleReaction(r.m,emoji))return;
+ if(!live(r,c)||!toggleReaction(r.m,emoji,c.chat.at(-1)))return;
  vibrate();renderMessenger(byId('chat'));void save(c);
 }
 function picker(r,el){
@@ -85,7 +85,7 @@ function picker(r,el){
  menu=document.createElement('div');menu.id='noc-reactions';menu.setAttribute('role','group');
  menu.setAttribute('aria-label','Реакции и ответ');
  for(const emoji of emojis){
-  const active=info(r.m)?.mine===emoji;
+  const active=savedEmoji(info(r.m)?.mine)===emoji;
   const b=button('noc-option',emoji,(active?'Снять ':'Поставить ')+emoji);
   b.setAttribute('aria-pressed',String(active));b.onclick=()=>react(r,emoji);menu.append(b);
  }
@@ -106,6 +106,7 @@ function chips(m,mine,other){
   const label=both?'Вы оба':own?'Ты':sender({is_user:false});
   const b=button('noc-chip',emoji+(both?' 2':''),label+' · '+emoji+(own?' · снять':' · добавить'));
   b.setAttribute('aria-pressed',String(own));
+  if(!own&&!emojis.includes(emoji)){b.disabled=true;b.title=label+' · '+emoji;b.setAttribute('aria-label',b.title);}
   const r=ref(m);b.onclick=()=>react(r,emoji);box.append(b);
  }
  return box;
@@ -129,7 +130,7 @@ export function renderMessenger(chat){
   const old=rendered.get(block);
   if(!v&&!old&&!block.classList.contains('noc-react-only')&&!block.querySelector('.noc-quote,.noc-chips'))continue;
   const target=ids.get(v?.reply),source=Number.isInteger(target)?c.chat[target]:null;
-  const mine=emojis.includes(v?.mine)?v.mine:null,other=hearts.get(v?.id);
+  const mine=savedEmoji(v?.mine),other=hearts.get(v?.id);
   const only=!!(v?.only&&v.react?.emoji===m.mes&&Number.isInteger(ids.get(v.react.to)));
   const signature=JSON.stringify([v?.id,v?.reply,mine,other,source&&excerpt(source),only]);
   if(old?.signature===signature&&old.m===m&&old.source===source&&old.bubble===bubble&&(!old.chips||old.chips.isConnected)&&(!old.quote||old.quote.isConnected))continue;
@@ -205,6 +206,10 @@ function up(e){
 export function initMessenger(on){
  if(mounted||!document.createElement)return;
  mounted=true;
+ const restore=()=>pinVisibleReactions(ctx());
+ restore();
+ for(const event of ['APP_READY','CHAT_CHANGED'])on(event,restore);
+ window.addEventListener('nocturne:scope-changed',restore);
  on('MESSAGE_SENT',sent);
  for(const name of ['CHAT_CHANGED','CHARACTER_SELECTED'])on(name,reset);
  window.addEventListener('nocturne:scope-changed',reset);

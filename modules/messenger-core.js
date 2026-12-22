@@ -1,8 +1,19 @@
-// Stable references live on the selected swipe, never on a mutable chat index.
+// Replies and manual reactions address exact variants. Delivered character
+// reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 
-export const emojis=['❤️','😏','😂','🔥','🥺','💋','😈','🤨','🫠','🖤','😭','👍'];
+export const emojis=Object.freeze(['❤','😏','😂','🥺','😭','💋','👍🏻','👎🏻','😡','😎']);
+// Keep old chips readable/removable. Only the current set is offered for new actions.
+const legacy=new Set(['🔥','😈','🤨','🫠','🖤']);
+function normalizeEmoji(value){
+ const t=typeof value==='string'?value.trim().replaceAll('\ufe0f',''):'';
+ return t==='👍'?'👍🏻':t==='👎'?'👎🏻':t;
+}
+export function savedEmoji(value){
+ const emoji=normalizeEmoji(value);
+ return emojis.includes(emoji)||legacy.has(emoji)?emoji:null;
+}
 const key='nocturne_messenger';
 const modes=new Set(['normal','regenerate','swipe']);
 const stamp=m=>JSON.stringify([m.is_user,m.send_date??null,m.gen_started??null]);
@@ -14,7 +25,7 @@ export function enabled(c){
  return (card?.enabled??s.time?.characters?.includes(id))&&card?.messenger!==false;
 }
 export function quickEmoji(c){
- const emoji=c.extensionSettings.nocturne_suite.theme?.cards?.[c.characters[c.characterId]?.avatar]?.quickEmoji;
+ const emoji=normalizeEmoji(c.extensionSettings.nocturne_suite.theme?.cards?.[c.characters[c.characterId]?.avatar]?.quickEmoji);
  return emojis.includes(emoji)?emoji:emojis[0];
 }
 function newId(){
@@ -34,10 +45,41 @@ function write(m,fields){
  return v;
 }
 const identify=m=>info(m)?.id??write(m,{}).id;
-export function toggleReaction(m,emoji){
- if(!eligible(m)||!emojis.includes(emoji))return false;
- write(m,{mine:info(m)?.mine===emoji?null:emoji});
+export function toggleReaction(m,value,tail=m){
+ const emoji=savedEmoji(value);
+ if(!eligible(m)||!emoji)return false;
+ const remove=savedEmoji(info(m)?.mine)===emoji;
+ if(!remove&&!emojis.includes(emoji))return false;
+ // Remember which delivered turn was current, including a tap on an older bubble.
+ const anchor=!remove&&!m.is_user&&eligible(tail)&&!tail.is_user&&tail!==m?identify(tail):null;
+ write(m,{mine:remove?null:emoji,mineAt:remove?null:Date.now(),mineAfter:anchor});
  return true;
+}
+// An empty send and its alternatives share the same preceding turn. Once a new
+// message is delivered the reaction remains visible but no longer drives the turn.
+export function feedback(c,end=c.chat.length){
+ const tail=c.chat[end-1];
+ if(!eligible(tail)||tail.is_user||!enabled(c))return null;
+ const id=info(tail)?.id;
+ let result=null;
+ for(let i=end-1;i>=Math.max(0,end-14);i--){
+  const m=c.chat[i],v=info(m),emoji=savedEmoji(v?.mine);
+  if(!emoji||!eligible(m)||m.is_user)continue;
+  if(v.mineAfter?v.mineAfter!==id:m!==tail)continue;
+  const at=Number.isSafeInteger(v.mineAt)?v.mineAt:0;
+  if(!result||at>result.at)result={emoji,at,index:i,last:m===tail};
+ }
+ return result;
+}
+// Upgrade only reactions that were actually visible in 0.9.0. No reads from
+// discarded variants and no separate writes to disk during chat loading.
+export function pinVisibleReactions(c){
+ if(!enabled(c)||!Array.isArray(c.chat))return;
+ const {byId,hearts}=indexChat(c.chat);
+ for(const [id,emoji] of hearts){
+  const m=c.chat[byId.get(id)];
+  if(m?.is_user&&!info(m)?.theirs)write(m,{theirs:emoji});
+ }
 }
 export function linkReply(m,target){
  if(m===target||!eligible(m)||!eligible(target)||!m.is_user)return false;
@@ -45,13 +87,15 @@ export function linkReply(m,target){
  return true;
 }
 export function indexChat(chat){
- const byId=new Map(),hearts=new Map();
+ const byId=new Map(),hearts=new Map(),old=new Map();
  for(let i=0;i<chat.length;i++){
   const m=chat[i],v=info(m);
   if(!v||!eligible(m))continue;
   byId.set(v.id,byId.has(v.id)?null:i);
-  if(!m.is_user&&emojis.includes(v.react?.emoji))hearts.set(v.react.to,v.react.emoji);
+  if(m.is_user&&savedEmoji(v.theirs))hearts.set(v.id,savedEmoji(v.theirs));
+  if(!m.is_user&&savedEmoji(v.react?.emoji))old.set(v.react.to,savedEmoji(v.react.emoji));
  }
+ for(const [id,emoji] of old)if(!hearts.has(id)&&chat[byId.get(id)]?.is_user)hearts.set(id,emoji);
  return {byId,hearts};
 }
 export function excerpt(m,n=100){
@@ -94,12 +138,13 @@ export function prepareMessenger(c,data){
  if(!refs.length)return;
  const {byId,hearts}=indexChat(c.chat.slice(0,end));
  const meta=[];
+ const incoming=feedback(c,end);
  for(const {m,i,j,label} of refs){
   const v=info(m);
   let prefix=label==='m1'?'':'['+label+'] ';
   if(v){
    if(v.only&&v.react?.emoji===m.mes)meta.push(label+' — твоя реакция без отдельной реплики');
-   if(emojis.includes(v.mine))meta.push('Её реакция на '+label+' '+v.mine);
+   if(savedEmoji(v.mine))meta.push('Её реакция на '+label+' '+savedEmoji(v.mine)+(incoming?.index===i?' (последний отклик)':''));
    if(hearts.has(v.id))meta.push('Твоя реакция на '+label+' '+hearts.get(v.id));
    const target=byId.get(v.reply);
    if(Number.isInteger(target)&&target<i){
@@ -118,7 +163,7 @@ export function prepareMessenger(c,data){
  const instructions=[
   '[NOC:MESSENGER] Обычно просто пиши текст. Метки [mN] принадлежат интерфейсу, не повторяй их. m1 — последнее сообщение '+(last.m.is_user?'собеседницы':'от тебя')+' без метки перед служебными данными. ↪ означает ответ на сообщение.',
   ...meta,
-  'Для формата Nocturne разрешены два необязательных действия отдельной строкой в конце. [REACT:mN:❤️] ставит реакцию на её сообщение, [REPLY:mN] прикрепляет к тексту цитату более ранней реплики. Замени N её номером. Используй редко, когда хочется вернуться к конкретным словам или когда одной реакции достаточно вместо текста. Выбирай в своём характере из '+emojis.join(' ')+'.'
+  'Для формата Nocturne разрешены два необязательных действия отдельной строкой в конце. [REACT:mN:❤] ставит реакцию на её сообщение, [REPLY:mN] прикрепляет к тексту цитату более ранней реплики. Замени N её номером. Используй редко, когда хочется вернуться к конкретным словам или когда одной реакции достаточно вместо текста. Выбирай в своём характере из '+emojis.join(' ')+'.'
  ];
  rows.splice(first,0,{role:'system',content:instructions.join('\n')});
  data.messages=rows;
@@ -131,7 +176,7 @@ function parse(value,refs,chat){
   if(!ref||chat[ref.i]!==ref.m||stamp(ref.m)!==ref.stamp||ref.value!==ref.m.mes)return '';
   if(op.toUpperCase()==='REPLY'&&!arg)reply??=ref.m;
   if(op.toUpperCase()==='REACT'&&ref.m.is_user){
-   const emoji=emojis.find(e=>e.replaceAll('️','')===arg?.trim().replaceAll('️',''));
+   const emoji=emojis.find(e=>e===normalizeEmoji(arg));
    if(emoji)react??={m:ref.m,emoji};
   }
   return '';
@@ -160,6 +205,8 @@ export function finishMessenger(c,id,type){
  const slot=m.swipe_id??0;
  if(m.swipes?.[slot]===before)m.swipes[slot]=after;
  if(m.extra?.display_text===before)m.extra.display_text=after;
+ // Only validated actions can replace a previously delivered reaction.
+ if(react)write(react.m,{theirs:react.emoji});
  if(react||(reply&&body))write(m,{
   ...(reply&&body?{reply:identify(reply)}:{}),
   ...(react?{react:{to:identify(react.m),emoji:react.emoji},only}:{})

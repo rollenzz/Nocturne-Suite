@@ -1,4 +1,4 @@
-import {emojis} from './messenger-core.js';
+import {emojis,quickEmoji} from './messenger-core.js';
 import {renderMessenger,deferTools} from './messenger.js';
 import {suiteActive} from './scope.js';
 import {mountMusic} from './music.js';
@@ -168,7 +168,7 @@ export function refreshTheme(reset=false){
   root.querySelector('[data-theme-scope]').textContent=sc?'Карточка: '+sc.name:'Открой личный чат персонажа.';
   for(const input of root.querySelectorAll('[data-theme-key]')){
    input.disabled=!sc;const value=sc?.settings[input.dataset.themeKey]??DEFAULT_THEME[input.dataset.themeKey];
-   if(input.type==='checkbox')input.checked=!!value;else if(input.tagName==='SELECT')input.value=emojis.includes(value)?value:emojis[0];else input.value=color(value,DEFAULT_THEME[input.dataset.themeKey]);
+   if(input.type==='checkbox')input.checked=!!value;else if(input.dataset.themeKey==='quickEmoji')input.value=sc?quickEmoji(c):emojis[0];else input.value=color(value,DEFAULT_THEME[input.dataset.themeKey]);
   }
  }
 }
