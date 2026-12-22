@@ -27,7 +27,7 @@ const comments=chatter({getContext:ctx,save,readUI:()=>({
   !!document.querySelector('#chat .edit_textarea,#file_form input[type=file]:valid[required]:not(:disabled)')||
   !!get('file_form_input')?.files?.length
 })});
-let retryMoment=null;
+let retryMoment=null,trigger=null;
 export const staleChessComment=()=>comments.stale();
 function clearBoard(){
  v.selected=null;v.promote=null;v.hint=false;v.analysis=null;v.notice='';v.error='';
@@ -320,7 +320,7 @@ function attach(){
  }
 }
 function refresh(){
- comments.reset();retryMoment=null;generation++;stop();scope=chatIdentity(ctx());ticket=null;manual=null;attach();hide();
+ comments.reset();retryMoment=null;trigger=null;generation++;stop();scope=chatIdentity(ctx());ticket=null;manual=null;attach();hide();
  if(!launcher)return;
  launcher.hidden=!valid();schedule();
  if(valid()){render();void drive();}
@@ -347,7 +347,7 @@ async function prepare(data){
  }
  if(!valid()||scope!==scopeAt||generation!==request)return;
  const stillReview=seq===token&&visible()&&v.page==='board'&&(v.review||v.ply!=null)?{game:viewing(),ply:v.ply}:null;
- ticket=promptFor(ctx(),data,{review:stillReview,analysis,activeBoard:visible()});
+ ticket=promptFor(ctx(),data,{trigger,review:stillReview,analysis,activeBoard:visible()});
 }
 export function initChess(on){
  if(!document.createElement)return;
@@ -369,6 +369,7 @@ export function initChess(on){
  on('GENERATION_STARTED',(type,opts,dry)=>{
   if(dry)return;
   comments.started(type,opts,dry);
+  trigger=opts?.automatic_trigger?'external_auto':type==='normal'&&get('send_textarea')?.value===''?'empty':null;
   generation++;ticket=null;retryMoment=null;
   if(valid()&&(type==='swipe'||type==='regenerate')){
    const snap=ctx().chat.at(-1)?.extra?.nocturne_position,g=game();

@@ -1,4 +1,4 @@
-import {freshBoard,briefReaction,quickHelp} from './chess-tactics.js';
+import {freshBoard,briefReaction,quickHelp,proposal} from './chess-tactics.js';
 import {addMoment} from './chess-talk.js';
 import {suiteActive,chatIdentity} from './scope.js';
 import {agree,createGame,boardContext,live,chessTopic,modes,other,side,result,score,keyFor} from './chess-core.js';
@@ -45,15 +45,33 @@ export function chessIntent(c,index,g,visible,review=false){
  const fresh=freshBoard(g,stamp(c.chat[index-2]),visible);
  return {topic:chessTopic(s)||((fresh||review||(visible&&g?.status==='active'))&&quickHelp(s)),reaction:fresh&&!review&&briefReaction(s)};
 }
-export function promptFor(c,data,{review,analysis,activeBoard=false,moment}={}){
+function voiceNote(c,index,mode){
+ const prior=c.chat.slice(Math.max(0,index-7),index).filter(m=>m.is_user===false&&!m.is_system).slice(-3);
+ const notes=[];
+ if(prior.some(m=>/кот[её]нок/iu.test(m.mes)))notes.push('Сейчас обойдись без прозвищ и обращений. Близость уже чувствуется.');
+ if(prior.some(m=>/сда[её]шься|спасать|спасай|разрешить переходить|ты наконец|неужели/iu.test(m.mes)))notes.push('Оставь прежнюю поддёвку в прошлом. Можно удивиться, признать её удачный ход или просто отозваться без вопроса.');
+ if(mode==='swipe'||mode==='regenerate'){
+  notes.push('Выбери другую интонацию и мысль. Факты на доске сохраняются.');
+  // Only pattern flags, never rejected text, enter the prompt.
+  const drafts=mode==='swipe'?c.chat[index]?.swipes||[]:[];
+  if(drafts.some(t=>/неужели|сда[её]шься|наконец|переходить/iu.test(t)))notes.push('Ответь прямо, без риторического вопроса, снисхождения и предложений сдаться или переиграть.');
+  if(drafts.some(t=>/кот[её]нок/iu.test(t)))notes.push('Без прозвищ.');
+ }
+ return notes.join(' ');
+}
+export function promptFor(c,data,{review,analysis,activeBoard=false,moment,trigger}={}){
  if(!suiteActive(c)||c.mainApi!=='openai'||!['normal','swipe','regenerate'].includes(data?.type)||data.json_schema||!Array.isArray(data.messages))return;
  const rows=data.messages,first=rows.findIndex(r=>r.role!=='system');
  if(first<0)return;
  const book=collection(c),g=current(book);
  const index=c.chat.length-(data.type==='swipe'?1:0);
- if(moment&&g?.id===moment.id&&addMoment(data,moment)){
+ const note=voiceNote(c,index,data.type);
+ const source=['swipe','regenerate'].includes(data.type)?data.type:moment?'chess_auto':
+  trigger==='external_auto'?'external_auto':c.chat[index-1]?.is_user?'reply':trigger==='empty'?'empty':'continuation';
+ const trace=(game,ply,kind)=>({id:game.id,ply,source,kind,version:'0.10.3'});
+ if(moment&&g?.id===moment.id&&addMoment(data,{...moment,context:[moment.context,note].filter(Boolean).join('\n')})){
   const {id,key,ply,kind,done}=moment;
-  return {scope:chatIdentity(c),mode:data.type,index,id,allowed:'',snapshot:{id,key,ply,kind,done}};
+  return {scope:chatIdentity(c),mode:data.type,index,id,allowed:'',trace:trace(g,moment.ply,moment.kind),snapshot:{id,key,ply,kind,done}};
  }
  const last=c.chat[index-1],s=last?.is_user?last.mes:'';
  const {topic,reaction}=chessIntent(c,index,g,activeBoard,!!review);
@@ -63,13 +81,14 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment}={}){
  let hint='',allowed='',game=g,ply;
  if(review&&(review.game.status==='done'||review.game===g)){
   game=review.game;ply=review.ply;
-  hint=boardContext(game,{ply,review:true,analysis,topic,book});
+  hint=boardContext(game,{ply,review:true,analysis,topic,book,pair:proposal(s)});
   if(g!==game&&live(g))hint+='\nОтдельно есть другая незаконченная партия или приглашение.';
  }else if(g?.status==='active'){
   ply=g.moves.length;
-  hint=boardContext(g,{analysis,topic,reaction,book});
+  hint=boardContext(g,{analysis,topic,reaction,book,pair:proposal(s)});
   if(!ply)hint+='\nПредложение уже принято, доска открыта. Повторно приглашать не нужно.';
  }else if(g?.status==='pending'){
+  ply=0;
   if(g.by==='user'&&stamp(last)===g.invite){
    allowed='answer';
    hint='[NOCTURNE:CHESS] Она приглашает тебя сыграть в шахматы прямо в вашем чате. Ты вправе согласиться или отказаться. Реши сам, ответь ей в своей манере. Обязательно добавь последней строкой ровно одно действие интерфейса — [CHESS:ACCEPT] при согласии или [CHESS:DECLINE] при отказе. Доска откроется после согласия, ты играешь за '+side(other(g.player))+'. Пока ходов нет.';
@@ -79,6 +98,7 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment}={}){
   const fresh=g&&Date.now()-(g.ended||g.decided||g.created)<30*60000;
   const justEnded=g?.finish&&c.chat.slice(Math.max(0,index-2),index).some(m=>stamp(m)===g.finish);
   if(g?.status==='done'&&(topic||fresh||activeBoard||justEnded)){
+   ply=g.moves.length;
    const sc=score(book);
    hint='[NOCTURNE:CHESS] Партия окончена. '+result(g)+' · '+g.reason+'. Ты играл за '+side(other(g.player))+'. Победы у неё и у тебя — '+sc.won+' и '+sc.lost+', ничьих '+sc.draw+'. Не продолжай ходы. Если она о другом, просто поддержи разговор.';
    if(topic&&!intent){ply=g.moves.length;hint+='\n'+boardContext(g,{topic,book});}
@@ -90,10 +110,11 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment}={}){
   }
  }
  if(!hint)return;
+ if(game&&(g?.status==='active'||review||topic&&g?.status==='done')&&note)hint+='\n'+note;
  const next=rows.slice();
  next.splice(first,0,{role:'system',content:hint.trim()});
  data.messages=next;
- return {scope:chatIdentity(c),mode:data.type,index,allowed,id:g?.id,snapshot:!intent&&topic&&Number.isInteger(ply)?{id:game.id,ply,key:keyFor(game,ply)}:null};
+ return {scope:chatIdentity(c),mode:data.type,index,allowed,id:g?.id,trace:game&&Number.isInteger(ply)?trace(game,ply):null,snapshot:!intent&&topic&&Number.isInteger(ply)?{id:game.id,ply,key:keyFor(game,ply)}:null};
 }
 // Gemini has no command for playing, changing sides, or declaring a result.
 export function receive(c,ticket,id,type){
@@ -107,6 +128,10 @@ export function receive(c,ticket,id,type){
  const slot=m.swipe_id??0;
  for(const entry of [m,m.swipe_info?.[slot]]){
   if(!entry)continue;
+  if(ticket.trace){
+   entry.extra??={};
+   entry.extra.nocturne_chess_turn={...ticket.trace};
+  }else if(entry.extra)delete entry.extra.nocturne_chess_turn;
   if(ticket.snapshot){
    entry.extra??={};
    entry.extra.nocturne_position=ticket.snapshot.kind

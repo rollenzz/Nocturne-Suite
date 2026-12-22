@@ -2,35 +2,43 @@ import {threats} from './chess-tactics.js';
 import {position,keyFor,describe,boardContext} from './chess-core.js';
 import {suiteActive,chatIdentity} from './scope.js';
 
-export const voices={natural:'По ситуации',end:'Только итог',off:'Выкл.'};
+export const voices={natural:'Чаще',calm:'Спокойно',end:'Только итог',off:'Выкл.'};
 export const voice=b=>Object.hasOwn(voices,b?.voice)?b.voice:'natural';
 export const marker='[NOCTURNE:CHESS_TURN]';
 
-// Run only on a newly committed engine reply or a transition to done.
-// Loading, turning the board, swiping, studying a move and asking for a hint
-// never create opportunities. A game can request at most five asides + a result.
+// Called only after a fresh move. A quiet board has fewer openings for
+// conversation. Never send several times for the same unchanged position.
 export function momentFor(g,mode='natural',now=Date.now()){
  if(!g||mode==='off'||!['active','done'].includes(g.status))return null;
- const n=g.moves.length,last=g.speech;
+ const n=g.moves.length,last=g.speech,calm=mode==='calm';
  if(g.status==='done')return last?.finished?null:'result';
- if(mode!=='natural'||!n||last?.count>=5)return null;
+ if(!['natural','calm'].includes(mode)||!n||last?.count>=(calm?5:10))return null;
+ const apart=n-(last?.ply??0),elapsed=now-(last?.at??g.decided??now);
+ if(last&&(apart<(calm?6:2)||elapsed<(calm?45000:25000)))return null;
  const p=position(g);
  if(p.turn()!==g.player)return null;
  const [bot,user]=p.history({verbose:true}).slice(-2).reverse();
- const apart=n-(last?.ply??0),elapsed=now-(last?.at??g.decided??now);
- if(last&&(apart<6||elapsed<45000))return null;
  if(p.isCheck())return 'check';
- if(user?.san.endsWith('+'))return 'escape';
- if(bot.promotion||user?.promotion)return 'promotion';
  if(bot.captured==='q'||user?.captured==='q')return 'queen';
- if(threats(p,bot).some(hit=>hit.fresh&&hit.target==='q'))return 'queenAttack';
+ if(bot.promotion||user?.promotion)return 'promotion';
+ if(user?.san.endsWith('+'))return 'escape';
+ const hits=threats(p,bot);
+ if(hits.some(h=>h.target==='q'&&(h.fresh||!calm&&h.to===user?.to))){
+  if(!calm&&last?.kind==='queenAttack'&&apart<6)return null;
+  return 'queenAttack';
+ }
+ if(!calm&&apart<4)return null;
  if(g.mode==='learn'&&g.errors.some(e=>e.ply===n-2))return 'turn';
- // In a quiet game leave some space for conversation too.
- if(apart>=12&&elapsed>=90000)return 'aside';
+ if(!calm){
+  if([bot,user].some(m=>m&&['r','b','n'].includes(m.captured)))return 'material';
+  if(hits.some(h=>h.fresh&&h.target==='r'))return 'pressure';
+  if(hits.some(h=>h.fresh&&h.piece==='p')&&last?.kind!=='pressure')return 'pressure';
+ }
+ if(apart>=(calm?12:8)&&elapsed>=(calm?90000:65000))return 'aside';
  return null;
 }
-export function markSpoken(g,now=Date.now()){
- g.speech={at:now,ply:g.moves.length,count:(g.speech?.count||0)+1,finished:g.status==='done'};
+export function markSpoken(g,now=Date.now(),kind){
+ g.speech={at:now,ply:g.moves.length,count:(g.speech?.count||0)+1,finished:g.status==='done',kind};
 }
 export function eventPrompt(g,kind){
  const p=position(g),history=p.history({verbose:true}),last=history.at(-1),prior=history.at(-2);
@@ -41,16 +49,18 @@ export function eventPrompt(g,kind){
   check:'Ты дал ей шах. У неё есть защита, партия продолжается.',
   escape:'Она дала тебе шах, ты уже ответил.',
   promotion:'Только что было превращение пешки.',
-  queenAttack:'Ты напал на её ферзя. Он пока на доске. Можно слегка поддеть её без подсказки.',
+  queenAttack:'Её ферзь под ударом, но всё ещё на доске. Ты видишь, какая фигура угрожает ему.',
+  pressure:'Ты создал конкретную угрозу. Если она сама её заметит, ей будет интереснее. Можно ограничиться парой слов.',
+  material:'Только что взяли фигуру. Отреагируй со своей стороны, особенно если она переиграла тебя.',
   queen:'На доске взяли ферзя. Учитывай возможный размен.',
   turn:'У неё был более сильный ход. Если хочется, слегка намекни, на что стоило обратить внимание. Без лекции.',
-  aside:'Вы уже какое-то время играете. Можно чуть поддеть её за игру или вернуться к интересной детали вашего разговора.',
+  aside:'Шахматы идут своим чередом. Подхвати личную деталь вашей беседы, если она ещё уместна. Доску можно вообще не упоминать.',
   result:'Партия закончилась. '+outcome+' Откликнись на итог, не продолжай игру.'
  }[kind];
  return [
   marker,'Пишешь ей сам по ходу вашей партии. Нового текста от неё нет. Твоё прошлое сообщение уже доставлено.',
   prior&&move(prior),last&&move(last),why,
-  'Одна короткая личная реплика в твоей манере. Можно просто подразнить, удивиться или порадоваться за неё. Без пересказа позиции, нотации, объявления очереди хода и замечаний про молчание.',
+  'Короткая живая реплика от себя. Одного слова иногда хватает. Без отчёта о ходе, спасения короля по команде, объявлений очереди и напоминаний об ожидании. Не уговаривай сдаться.',
   g.mode==='serious'&&g.status==='active'?'Без подсказок.':''
  ].filter(Boolean).join(' ');
 }
@@ -88,7 +98,7 @@ export function chatter({getContext,readUI,save,later=setTimeout,cancel=clearTim
  const same=(c,f)=>{
   const b=book(c),g=b?.games.at(-1);
   return !!(suiteActive(c)&&chatIdentity(c)===f.scope&&g===f.game&&g.status===f.status&&keyFor(g)===f.moment.key&&
-    voice(b)!=='off'&&(voice(b)==='natural'||g.status==='done')&&c.chat.at(-1)===f.tail&&f.tail?.mes===f.text);
+    voice(b)!=='off'&&(voice(b)!=='end'||g.status==='done')&&c.chat.at(-1)===f.tail&&f.tail?.mes===f.text);
  };
  function offer(g){
   clear();
@@ -119,14 +129,14 @@ export function chatter({getContext,readUI,save,later=setTimeout,cancel=clearTim
    if(!canSpeak(now,ui)||!momentFor(g,voice(book(now))))return;
    flight=f;
    try{
-    markSpoken(g);save();
+    markSpoken(g,Date.now(),kind);save();
     // ST skips both slash commands and textarea clearing at nested depth.
     // automatic_trigger also skips the configured send_if_empty text.
     await now.generate('normal',{automatic_trigger:true,depth:1});
    }catch{console.warn('[Nocturne] Chess comment skipped');}
    finally{if(active===f)active=null;if(flight===f){flight=null;busy=false;}}
   };
-  timer=later(attempt,moment.done?850:1450);
+  timer=later(attempt,moment.done?700:voice(b)==='calm'?1450:850);
  }
  function started(type,opts,dry){
   if(dry)return;

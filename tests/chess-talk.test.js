@@ -55,17 +55,18 @@ test('Both winners, surrender and threefold repetition have the correct outcome'
 test('Quiet openings stay quiet. A normal game leaves room for non-chess conversation',()=>{
  assert.equal(momentFor(game('e2e4 e7e5')),null);
  const g=game('e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5');
- assert.equal(momentFor(g,'natural',g.decided+91000),'aside');
+ assert.equal(momentFor(g,'calm',g.decided+91000),'aside');
+ assert.equal(momentFor(g,'natural',g.decided+91000),'pressure');
  assert.equal(momentFor(g,'end',g.decided+91000),null);
  assert.equal(momentFor(game('e2e4 e7e5 f1c4 b8c6 c4f7 e8f7')),'escape');
 });
 test('Limits, time and distance protect ordinary conversation, result still allowed once',()=>{
  const g=game(),now=Date.now();
  g.speech={at:now,ply:2,count:1};
- assert.equal(momentFor(g,'natural',now+44000),null);
- assert.equal(momentFor(g,'natural',now+46000),'check');
- g.speech.ply=4;assert.equal(momentFor(g,'natural',now+99000),null);
- g.speech={at:now-99000,ply:2,count:5};assert.equal(momentFor(g),null);
+ assert.equal(momentFor(g,'calm',now+44000),null);
+ assert.equal(momentFor(g,'calm',now+46000),'check');
+ g.speech.ply=4;assert.equal(momentFor(g,'calm',now+99000),null);
+ g.speech={at:now-99000,ply:2,count:5};assert.equal(momentFor(g,'calm'),null);
  end(g,'b','Сдача');assert.equal(momentFor(g,'off'),null);
  assert.equal(momentFor(g,'end'),'result');markSpoken(g);assert.equal(momentFor(g),null);
 });

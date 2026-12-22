@@ -20,8 +20,8 @@ export function card(g,kind){
  return '<div class="nch-row">'+piece('n','w')+'<div><b>'+esc(title)+'</b><small>'+esc(detail)+'</small></div></div>'+(control?'<div class="nch-row">'+control+'</div>':'');
 }
 function talkControl(b){
- return '<label class="nch-talk"><span>Сам пишет<small>Один запрос за реплику</small></span><select data-chess-voice aria-label="Реплики во время партии">'+
-  Object.entries(voices).map(([v,label])=>'<option value="'+v+'"'+(voice(b)===v?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+ return '<label class="nch-talk"><span>Сам пишет<small>1 запрос за реплику</small></span><select data-chess-voice aria-label="Реплики во время партии">'+
+  Object.entries(voices).map(([v,label])=>'<option value="'+v+'"'+(voice(b)===v?' selected':'')+'>'+label+(v==='natural'?' · 10+1':v==='calm'?' · 5+1':'')+'</option>').join('')+'</select></label>';
 }
 function setup(b,name,g){
  const incoming=g?.status==='pending'&&g.by==='bot',o=incoming?g:b.options;

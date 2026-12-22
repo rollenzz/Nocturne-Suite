@@ -28,7 +28,7 @@ export function threats(pos,last){
   if(!probe.moves({square:from,verbose:true}).some(m=>m.to===to&&m.captured===target))continue;
   hits.push({...item,fresh});
  }
- return hits.sort((a,b)=>Number(b.fresh)-Number(a.fresh)||value[b.target]-value[a.target]);
+ return hits.sort((a,b)=>Number(b.target==='q')-Number(a.target==='q')||Number(b.fresh)-Number(a.fresh)||value[b.target]-value[a.target]);
 }
 
 // Calculate an actual capture / recapture rather than claiming that a
@@ -39,8 +39,10 @@ export function exchange(pos,hit){
  const after=new Chess(take.after);
  const reply=after.moves({verbose:true}).find(m=>m.to===hit.from&&m.captured===hit.target);
  if(!reply)return '';
+ const warning=value[hit.target]>(value[take.captured]??1)&&!take.promotion
+  ?' За менее ценную фигуру в этой линии отдаётся '+subject[hit.target]+'. Не выдавай это за спасение фигуры.':'';
  return 'Возможный размен, ещё не сыгран — '+take.san+' '+reply.san+
-  '. На '+hit.from+' может взять в ответ '+subject[reply.piece]+' с '+reply.from+'.';
+  '. На '+hit.from+' может взять в ответ '+subject[reply.piece]+' с '+reply.from+'.'+warning;
 }
 
 export function tactics(pos,last,player,{details=false,reaction=false,serious=false}={}){
@@ -57,7 +59,7 @@ export function tactics(pos,last,player,{details=false,reaction=false,serious=fa
   }
   if(hits.length){
    facts.push('Фигура под ударом всё ещё на доске. Не считай её потерянной.');
-   if(details&&!serious)facts.push(exchange(pos,hits[0]));
+   if(details&&!serious)for(const hit of hits)facts.push(exchange(pos,hit));
   }
  }
  if(reaction&&mine&&(facts.length||last.captured)){
@@ -79,9 +81,24 @@ export function briefReaction(s){
  if(!t||t.length>48)return false;
  const words=t.replace(/[^а-яёa-z0-9]+/gu,' ').trim();
  if(!words)return /[😱😭😵🥲😳😨😰🙈🫣🫠😩🥺😬😶🤨💀😢😫🙀😧]/u.test(t);
- return /^(?:(?:ой|блин|ну|ах|да|бля|аа+) )?(?:о+ не+т+|не+т+|нит+|нее+т*|ой|ой ой|упс|оу|ой ой ой|всё|все|кошмар|блин|бля(?:ть|дь)?|капец|пиздец|ну ты да[её]шь|ты чего|ты что|зачем|вот ты гад|ай|аа+|караул|жесть|вот это да|что ты (?:сделал|наделал)|ну спасибо)$/u.test(words);
+ return /^(?:(?:ой|блин|ну|ах|да|бля|аа+) )?(?:о+ не+т+|не+т+|да блин|нит+|нее+т*|ой|ой ой|упс|оу|ой ой ой|всё|все|кошмар|блин|бля(?:ть|дь)?|капец|пиздец|ну ты да[её]шь|ты чего|ты что|зачем|вот ты гад|ай|аа+|караул|жесть|вот это да|что ты (?:сделал|наделал)|ну спасибо)$/u.test(words);
 }
 export function quickHelp(s){
  const t=String(s||'').trim().toLowerCase().replace(/[^а-яёa-z0-9]+/gu,' ').trim();
- return /^(?:(?:ну|и|а|блин|ой|о нет) )*(?:(?:что|че|чё) (?:(?:мне|теперь|тут|здесь|сейчас) ){0,2}(?:делать|ходить)|как (?:мне )?(?:быть|спастись|выкрутиться)|куда (?:мне )?(?:идти|пойти)|спасай|помоги|выручай|как е[её] спасти|есть выход)(?: пожалуйста)?$/u.test(t);
+ return /^(?:(?:ну|и|а|блин|ой|о нет) )*(?:(?:что|че|чё) (?:(?:мне|теперь|тут|здесь|сейчас) ){0,2}(?:делать|ходить)|как (?:мне )?(?:быть|спастись|выкрутиться)|куда (?:мне )?(?:идти|пойти)|(?:как|что) (?:тут |здесь )?(?:будет )?лучше|спасай|помоги|выручай|как е[её] спасти|есть выход)(?: пожалуйста)?$/u.test(t);
+}
+
+// Normalize only coordinates, not arbitrary chat text. Some phones mix
+// Cyrillic and Latin letters within one proposed move.
+export function proposal(s){
+ const map={'а':'a','в':'b','с':'c','е':'e','н':'h'};
+ const coords=String(s||'').toLowerCase().match(/[a-hавсен][1-8](?![0-9])/gu);
+ return coords?.length===2?coords.map(s=>(map[s[0]]||s[0])+s[1]):null;
+}
+export function proposalNote(pos,pair){
+ if(!pair)return '';
+ const [from,to]=pair;
+ const candidate=pos.moves({square:from,verbose:true}).find(m=>m.to===to);
+ if(!candidate)return 'Ход '+from+' → '+to+' сейчас недоступен. Не выдумывай причину.';
+ return 'Она рассматривает ход '+subject[candidate.piece]+' '+from+' → '+to+' ('+candidate.san+'). Он легален, ещё не сделан. Оцени именно его. Не меняй координаты.';
 }
