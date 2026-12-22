@@ -4,6 +4,8 @@
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 
 export const emojis=Object.freeze(['❤','😏','😂','🥺','😭','💋','👍🏻','👎🏻','😡','😎']);
+// Stable storage key for old chats. Force the emoji presentation in every UI.
+export const displayEmoji=value=>value==='❤'?'❤️':value;
 // Keep old chips readable/removable. Only the current set is offered for new actions.
 const legacy=new Set(['🔥','😈','🤨','🫠','🖤']);
 function normalizeEmoji(value){
@@ -143,7 +145,7 @@ export function prepareMessenger(c,data){
   const v=info(m);
   let prefix=label==='m1'?'':'['+label+'] ';
   if(v){
-   if(v.only&&v.react?.emoji===m.mes)meta.push(label+' — твоя реакция без отдельной реплики');
+   if(v.only&&v.react?.emoji===normalizeEmoji(m.mes))meta.push(label+' — твоя реакция без отдельной реплики');
    if(savedEmoji(v.mine))meta.push('Её реакция на '+label+' '+savedEmoji(v.mine)+(incoming?.index===i?' (последний отклик)':''));
    if(hearts.has(v.id))meta.push('Твоя реакция на '+label+' '+hearts.get(v.id));
    const target=byId.get(v.reply);

@@ -11,7 +11,7 @@ const get=id=>document.getElementById(id);
 const engine=new Engine(),cache=new Map();
 const empty=()=>({page:'home',review:null,ply:null,selected:null,flip:false,hint:false,analysis:null});
 let generation=0;
-let v=empty(),panel,launcher,scope=null,ticket=null,observer,observed,raf=0,token=0,running='',drag=null,manual=null;
+let v=empty(),panel,bar,launcher,scope=null,ticket=null,observer,observed,raf=0,token=0,running='',drag=null,manual=null;
 const book=()=>collection(ctx());
 const game=()=>current(book());
 const visible=()=>panel&&!panel.hidden;
@@ -35,11 +35,24 @@ function clearBoard(){
 function stop(){
  token++;running='';engine.close();cache.clear();cancelDrag();
 }
+function syncBar(){
+ if(!bar)return;
+ const g=valid()&&game();
+ bar.hidden=visible()||g?.status!=='active';
+ launcher.setAttribute('aria-expanded',String(visible()));
+ if(bar.hidden)return;
+ const pos=position(g),mine=pos.turn()===g.player;
+ const label=mine?(pos.inCheck()?'Твой ход · Шах':'Твой ход'):'Ход соперника';
+ bar.querySelector('span').textContent=label;
+ bar.querySelector('small').textContent='Ход '+(1+Math.floor(g.moves.length/2));
+ bar.setAttribute('aria-label','Развернуть доску. '+label);
+}
 function render(move){
  if(!valid()||!panel)return;
  const g=game(),c=ctx();
  launcher.classList.toggle('nch-live',!!live(g));
  launcher.title=g?.status==='active'?(position(g).turn()===g.player?'Шахматы · Твой ход':'Шахматы · Игра идёт'):'Шахматы';
+ syncBar();
  if(!visible())return;
  const prev=panel.querySelector('.nch-grid')?.offsetWidth;
  const chat=get('chat'),bottom=chat&&chat.scrollHeight-chat.scrollTop-chat.clientHeight<10;
@@ -84,7 +97,7 @@ function open(){
 }
 function hide(){
  if(!panel)return;
- pin(()=>{panel.hidden=true;v=empty();resize();});
+ pin(()=>{panel.hidden=true;v=empty();syncBar();resize();});
  cancelDrag();
 }
 function paintCards(){
@@ -308,10 +321,15 @@ function attach(){
     comments.clear();book().voice=e.target.value;save();
    }
   });
+  bar=document.createElement('button');bar.type='button';bar.id='nch-bar';bar.hidden=true;
+  bar.dataset.swipeIgnore='true';bar.setAttribute('aria-controls','nch');
+  bar.innerHTML=piece('n','w')+'<span></span><small></small><b>К доске</b><i aria-hidden="true"></i>';
+  bar.onclick=()=>{if(valid()&&game()?.status==='active')open();};
   launcher=document.createElement('button');launcher.type='button';launcher.id='nch-launch';launcher.setAttribute('aria-label','Шахматы');launcher.innerHTML=piece('n','w');
   launcher.onclick=()=>visible()?hide():open();
  }
  if(panel.parentNode!==chat.parentNode)chat.before(panel);
+ if(bar.parentNode!==chat.parentNode)chat.before(bar);
  if(launcher.parentNode!==input.parentNode)input.before(launcher);
  if(observed!==chat){
   observer?.disconnect();observed=chat;

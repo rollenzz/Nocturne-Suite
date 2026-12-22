@@ -2,7 +2,7 @@ const MIN = 60000;
 const HOUR = 60 * MIN;
 // This interval controls empty sends only. The history marker cutoff is independent.
 export const REOPEN_MINUTES = 10;
-export const DEFAULT_TIME = Object.freeze({ enabled: false, history: true, gapHours: 3, maxMarkers: 6, historyLimit: 60 });
+export const DEFAULT_TIME = Object.freeze({ enabled: true, history: true, gapHours: 3, maxMarkers: 6, historyLimit: 60 });
 const pad = n => String(n).padStart(2, '0');
 export function parseTimestamp(value, legacyParser) {
     if (value === null || value === undefined || value === '') return null;
@@ -44,7 +44,7 @@ function day(ms) {
     return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
 }
 const isoDay = n => new Date(n * 86400000).toISOString().slice(0,10);
-const relation = (n,today) => ['сегодня','вчера','позавчера'][today-n] || ((today-n)<=4 ? (today-n)+' дня назад' : 'раньше');
+const relation = (n,today) => ['сегодня','вчера','позавчера'][today-n] || ((today-n)<=4 ? (today-n)+' дня назад' : (today-n)<=20 ? (today-n)+' дней назад' : 'раньше');
 const relatives = new Map([['позавчера',-2],['вчера',-1],['сегодня',0],['завтра',1],['послезавтра',2]]);
 const wordRE = /(?<![\p{L}\p{N}_])(позавчера|вчера|сегодня|послезавтра|завтра)(?![\p{L}\p{N}_])/giu;
 // A possible plan only warrants a timestamp. Never classify it as a fact.
@@ -157,4 +157,65 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, reacted
     lines.push('Прошлый план не становится делом сегодняшнего дня и не подтверждает, что оно состоялось. Различай, кто о чьих делах говорит. Из времени и паузы неизвестно, чем она занята и где находится. Оставь календарные сведения за кадром, если она о них не спрашивает.');
     lines.push('[/NOCTURNE TIME CONTEXT]');
     return { current:lines.join('\n'), markers, followup };
+}
+
+// Match actual submitted history after trimming. Fixed dates and interface
+// tags only in the system role, no chat excerpts or rejected alternatives.
+const messageText=r=>typeof r.content==='string'?r.content:
+ Array.isArray(r.content)?r.content.filter(x=>x.type==='text').map(x=>x.text).join(' '):'';
+const plain=s=>String(s||'').replace(/^\s*\[m\d+\]\s*/,'').replace(/^[\s\S]*?<\/think>/i,'')
+ .replace(/^\s*<think>/i,'').replace(/\s+/gu,' ').trim();
+function prefixDate(r,label){
+ if(typeof r.content==='string')return {...r,content:label+r.content};
+ const first=r.content.findIndex(x=>x.type==='text');
+ return {...r,content:r.content.map((x,i)=>i===first?{...x,text:label+x.text}:x)};
+}
+export function attachDays(ctx,data,now=Date.now()){
+ if(!['normal','swipe','regenerate'].includes(data?.type)||data.json_schema||!Array.isArray(data.messages))return;
+ const chat=ctx.chat||[],rows=data.messages.slice();
+ const first=rows.findIndex(r=>r.role!=='system');
+ if(first<0||rows.some(r=>r.role==='system'&&messageText(r).includes('[NOC:DAYS]')))return;
+ const end=chat.length-(data.type==='swipe'?1:0);
+ const today=day(now),links=[];
+ let cursor=end-1;
+ // Work backwards by role and text, never by depth alone.
+ for(let j=rows.length-1;j>=first&&cursor>=0&&links.length<600;j--){
+  const r=rows[j];
+  if(!['assistant','user'].includes(r.role)||r.name?.startsWith('example_')||r.tool_calls)continue;
+  const text=plain(messageText(r));
+  if(!text||/^\[NOCTURNE:/.test(text))continue;
+  for(let i=cursor;i>=Math.max(0,cursor-12);i--){
+   const m=chat[i];
+   if(!m||m.is_system||m.is_user!==(r.role==='user'))continue;
+   const body=plain(m.mes);
+   if(!body||(text!==body&&!text.endsWith(': '+body)))continue;
+   cursor=i-1;
+   const ms=parseTimestamp(m.send_date,ctx.timestampToMoment);
+   if(ms!==null&&ms<=now&&!(i===0&&!m.is_user))links.push({j,n:day(ms),i,terms:body.toLowerCase().match(wordRE)||[]});
+   break;
+  }
+ }
+ if(!links.some(x=>x.n<today))return;
+ const days=new Map();
+ let previous,run=0;
+ for(const {j,i,n,terms} of links.reverse()){
+  if(i===end-1||j===rows.length-1)continue;
+  if(!days.has(n))days.set(n,{tag:'[d'+(days.size+1)+']',terms:new Set()});
+  const d=days.get(n);
+  for(const term of terms)d.terms.add(term);
+  if(previous!==n||run>=16||(n<today&&terms.length)){
+   rows[j]=prefixDate(rows[j],d.tag+' ');run=0;
+  }
+  previous=n;run++;
+ }
+ if(!days.size)return;
+ const lines=['[NOC:DAYS] В размеченной истории [dN] задаёт дату отправки до следующей метки. Последнюю реплику датируй отдельно по сводке времени. Не выводи коды. Сегодня '+isoDay(today)+'.'];
+ for(const [n,{tag,terms}] of days){
+  const refs=n<today?[...terms].map(t=>t+'='+isoDay(n+relatives.get(t))):[];
+  lines.push(tag+' '+isoDay(n)+' ('+relation(n,today)+')'+(refs.length?' · '+refs.join(', '):''));
+ }
+ lines.push('Отличай первое обсуждение от позднего упоминания. Дата сообщения не доказывает дату события. Если точного дня в истории нет, обойдись без датировки.');
+ rows.splice(first,0,{role:'system',content:lines.join('\n')});
+ data.messages=rows;
+ return days.size;
 }

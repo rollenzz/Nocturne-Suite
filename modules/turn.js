@@ -31,6 +31,7 @@ const closeness='Когда ей больно или она себя ругае�
  'Если видишь её старания, ласково похвали за что-то конкретное, что она уже сделала. Ласковое обращение может родиться из её рассказа. '+
  'На этом можно остановиться без расспросов и урока. Прямая просьба и безопасность всегда важнее стиля.';
 let pending=null;
+export function trackDayTags(count){if(pending)pending.days=count||0;}
 export function cancelTurn(){pending=null;}
 export function prepareTurn(c,data,now=new Date()){
  pending=null;
@@ -49,7 +50,8 @@ export function prepareTurn(c,data,now=new Date()){
   const incoming=tail?.role==='user'?asText(tail):'';
   const service=/^\[NOCTURNE:[A-Z_]+\]/.test(incoming.trimStart());
   const direct=!!incoming.trim()&&!service;
-  hints.push('Вы обмениваетесь текстом. Физические ощущения и другие способы связи оставь за кадром, если она сама об этом не заговорила. Где она сейчас, ты знаешь только с её слов. Можно спросить.'+
+  hints.push('Вы обмениваетесь текстом. Физические ощущения и другие способы связи оставь за кадром, если она сама об этом не заговорила. Где она сейчас, ты знаешь только с её слов.'+
+   (incoming.trimStart().startsWith('[NOCTURNE:REOPEN]')?' Можно спросить, если это уместно.':'')+
    (direct?' Когда она ластится, короткий личный отклик может быть всей репликой.':''));
   if(direct)hints.push(closeness);
   if(direct&&/(?:отдохн[её]шь|передохн[её]шь|отвлеч[её]шься|устал(?:[?!. ,]|$)|ты.{0,30}работаешь|тебе.{0,20}перерыв)/iu.test(incoming)){
@@ -71,7 +73,11 @@ export function finishTurn(c,id,type){
  if(type!==p.mode&&!(p.mode==='regenerate'&&type==='normal'))return false;
  const m=c.chat[id];
  if(m?.is_user!==false||m.is_system)return false;
- const before=m.mes,after=removeClockLines(before);
+ const before=m.mes;
+ let after=removeClockLines(before);
+ // Only a prefix emitted for this request, on a fresh Flash reply.
+ const tag=p.days&&typeof after==='string'&&after.match(/^\s*\[d([1-9]\d{0,2})\]\s+(?=\S)/u);
+ if(tag&&Number(tag[1])<=p.days)after=after.slice(tag[0].length);
  if(after===before)return false;
  m.mes=after;
  const slot=m.swipe_id??0;

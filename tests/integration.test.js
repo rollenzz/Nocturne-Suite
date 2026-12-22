@@ -32,7 +32,7 @@ test('native injection, reset, scope, and skip auxiliary requests',async()=>{
  await hook(chat,8000,()=>{},'normal');for(const fn of handlers.changed)fn();assert.equal(own().length,0);
  ctx.characterId=1;await hook(chat,8000,()=>{},'normal');assert.equal(own().length,0);
  ctx.characterId=0;ctx.groupId='g';await hook(chat,8000,()=>{},'normal');assert.equal(own().length,0);delete ctx.groupId;
- ctx.extensionSettings.nocturne_suite.time.enabled=false;await hook(chat,8000,()=>{},'normal');assert.equal(own().length,0);
+ ctx.extensionSettings.nocturne_suite.time.enabled=false;await hook(chat,8000,()=>{},'normal');assert.equal(own().length,1);
  assert.equal(prompts.other.value,'unrelated');assert.deepEqual(chat.map(x=>x.mes),['a','b','c']);
 });
 test('Flash promotes active Nocturne instructions, leaves history and other extensions alone', async()=>{
@@ -91,9 +91,9 @@ test('empty send, swipe and regenerate share the delivered turn across midnight 
   assert.match(followupDiagnostic(),/Вдогонку/);
  }
  s.time.enabled=false;
- assert.doesNotMatch(await run('normal',26*60000),/REOPEN|мин\./);
+ assert.match(await run('normal',26*60000),/REOPEN/);
  s.time.enabled=true;s.time.characters=[];
- assert.doesNotMatch(await run('swipe',26*60000),/REOPEN|мин\./);
+ assert.match(await run('swipe',26*60000),/REOPEN/);
  s.time.characters=['sylus.png'];
 });
 

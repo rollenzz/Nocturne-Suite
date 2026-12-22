@@ -132,3 +132,56 @@ export function parseReview(raw,rows){
   return {summary:text,records:[],warning:error.message};
  }
 }
+
+// Bookmarks are per chat. A swipe or deletion elsewhere must not invalidate the
+// entire history. Keep compact anchors for the boundary and two rows before it.
+export const BEACONS='nocturne_memory_beacons_v1';
+const keyOf=row=>fingerprint([{...row,id:0}]);
+export function locateBeacon(rows,mark){
+ if(!mark)return null;
+ for(const anchor of mark.anchors){
+  const row=rows[anchor.index];
+  if(row&&keyOf(row)===anchor.key)return {index:anchor.index,exact:anchor===mark.anchors[0]};
+  if(!anchor.date)continue;
+  const shifted=rows.findIndex(r=>r.date===anchor.date&&keyOf(r)===anchor.key);
+  if(shifted>=0)return {index:shifted,exact:anchor===mark.anchors[0]};
+ }
+ return null;
+}
+export function beaconWindow(rows,marks=[],legacy){
+ const last=marks.at(-1),number=(last?.number||0)+1;
+ const old=!last&&legacy?.count?nextBatch(rows,legacy):null;
+ let start=Math.max(0,rows.length-50),mode='first';
+ if(last){
+  mode='lost';
+  for(let i=marks.length-1;i>=0;i--){
+   const hit=locateBeacon(rows,marks[i]);
+   if(!hit)continue;
+   start=hit.index+1;mode=hit.exact&&i===marks.length-1?'next':'adjusted';break;
+  }
+ }else if(old&&!old.changed){start=old.start;mode='legacy';}
+ else if(old)mode='lost';
+ const selected=rows.slice(start);
+ const groups=[];
+ for(let i=0;i<selected.length;i+=50)groups.push(selected.slice(i,i+50));
+ const anchors=rows.slice(-3).reverse().map((r,i)=>({key:keyOf(r),index:rows.length-i-1,date:r.date}));
+ return {rows:selected,groups,mode,start,number,progress:{number,anchors},previous:last?.number||0};
+}
+export function reviewDrafts(drafts,groups){
+ // The model's 12-operation cap applies to each request, not the whole review.
+ const owners=new Map(groups.flatMap((rows,i)=>rows.map(r=>[r.id,i])));
+ const byGroup=groups.map(()=>[]);
+ for(const draft of drafts){
+  const i=owners.get(draft.original.sources[0]);
+  if(i===undefined)throw Error('Источник отсутствует в разборе.');
+  byGroup[i].push(draft);
+ }
+ const updates=new Set();
+ return byGroup.flatMap((list,i)=>validateDrafts(list,groups[i])).map(m=>{
+  if(m.uid!==undefined){
+   if(updates.has(m.uid))throw Error('Оставь один вариант обновления записи №'+m.uid+'.');
+   updates.add(m.uid);
+  }
+  return m;
+ });
+}

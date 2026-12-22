@@ -2,11 +2,12 @@ import {suiteActive,scopeRevision,chatIdentity,chatAllowed,globallyEnabled,setCh
 import {mountTheme,refreshTheme} from './theme.js';
 import {mountStickers} from './stickers.js';
 import {mountCalendar,refreshCalendar} from './calendar.js';
-import {DEFAULT_PROMPT,QUALITY_RULES,OUTPUT_RULES,collectMessages,validateResult,normalize,validateDrafts,filterRecords,snapshotEntry,canUpdate,analyzerMemories,queueInfo,makeCursor,nextBatch,fingerprint,memoryWindow,parseReview} from './memory-core.js';
+import {DEFAULT_PROMPT,QUALITY_RULES,OUTPUT_RULES,collectMessages,normalize,filterRecords,snapshotEntry,canUpdate,analyzerMemories,BEACONS,beaconWindow,reviewDrafts,parseReview} from './memory-core.js';
+import {parseTimestamp} from './time.js';
 const KEY='nocturne_suite';
 const context=()=>globalThis.SillyTavern.getContext();
 let busy=false, pending=null, panel=null, savedEntries=[];
-let loadSeq=0, autoTimer=null, autoRetries=0;
+let loadSeq=0;
 const META='nocturne_memory_cursor_v2';
 const core=await import('/script.js');
 const generating=()=>typeof core.isGenerating==='function'?core.isGenerating():Boolean(core.is_send_press||document.body?.getAttribute('data-generating')==='true');
@@ -16,7 +17,7 @@ function config(ctx) {
   root[KEY]??={};
   root[KEY].memory??={};
   const s=root[KEY].memory;
-  s.prompt??=DEFAULT_PROMPT; s.books??={}; s.auto??={}; s.pauses??={}; s.blocked??={};
+  s.prompt??=DEFAULT_PROMPT; s.books??={}; s.blocked??={};
   if(s.prompt.includes('обновления существующих записей в этой версии не выполняются.'))s.prompt=s.prompt.replace('обновления существующих записей в этой версии не выполняются.','явно подтверждённые изменения можно предложить как update по UID.');
   return s;
 }
@@ -25,65 +26,59 @@ const same=(a,b)=>a&&b&&a.avatar===b.avatar&&a.chatId===b.chatId&&a.revision===b
 const $=k=>panel.querySelector('[data-nm="'+k+'"]');
 const status=t=>{if(panel)$('status').textContent=t;};
 const allRows=ctx=>collectMessages(ctx.chat||[],Infinity);
-const cursor=ctx=>ctx.chatMetadata?.[META];
-const isAuto=(ctx,sc)=>!!sc&&config(ctx).auto[sc.avatar]===true;
 const blocked=(ctx,sc)=>config(ctx).blocked[sc.avatar]||[];
-function batchState(ctx){return nextBatch(allRows(ctx),cursor(ctx),50);}
+const marks=ctx=>ctx.chatMetadata?.[BEACONS]||[];
+const selection=ctx=>beaconWindow(allRows(ctx),marks(ctx),ctx.chatMetadata?.[META]);
+function countLabel(n){
+ const forms=['сообщение','сообщения','сообщений'],unit=n%10;
+ return n+' '+forms[n%100>=11&&n%100<=14?2:unit===1?0:unit>=2&&unit<=4?1:2];
+}
+function labelDate(ctx,date){
+ const ms=parseTimestamp(date,ctx.timestampToMoment);
+ return ms?new Date(ms).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+}
 async function advance(job){
-  if(!job.progress)return;
-  validateScope(job.scope);const ctx=context(),rows=allRows(ctx);
-  if(fingerprint(rows.slice(0,job.progress.count))!==job.progress.hash)throw Error('История изменилась; курсор не обновлён.');
-  if(!ctx.chatMetadata||typeof ctx.saveMetadata!=='function')throw Error('Недоступно сохранение метаданных чата.');
-  const metadata=ctx.chatMetadata,previous=metadata[META];metadata[META]=job.progress;
-  try{await ctx.saveMetadata();}catch(e){if(previous===undefined)delete metadata[META];else metadata[META]=previous;throw e;}
+  assertJob(job);
+  const ctx=context(),metadata=ctx.chatMetadata;
+  const previous=metadata[BEACONS];
+  metadata[BEACONS]=[...(previous||[]),job.progress].slice(-30);
+  try{
+   if(await ctx.saveMetadata()===false)throw Error('Не удалось сохранить маячок.');
+  }catch(e){if(previous===undefined)delete metadata[BEACONS];else metadata[BEACONS]=previous;throw e;}
+  if(same(job.scope,scope(context())))refreshTheme();
 }
-function pauseAuto(sc,error){
- const ctx=context();
- if(!same(sc,scope(ctx)))return;
- config(ctx).pauses[chatIdentity(ctx)]=true;
- status('Ошибка автопамяти: '+String(error).slice(0,350));
- ctx.saveSettingsDebounced();refresh();
+function discard(){
+ pending=null;$('review-warning').hidden=true;$('review-warning').textContent='';
+ $('summary').textContent='';$('drafts').replaceChildren();$('save').disabled=true;
 }
-function autoIssue(ctx,state){
- if(state?.changed)return 'После обработки история изменилась (правка, удаление или свайп). Верни изменённый участок в очередь или разбери последние сообщения вручную.';
- return config(ctx).pauses[chatIdentity(ctx)]?'Ошибка последнего анализа. Проверь подключение и ответ модели перед повтором.':'';
-}
-function discard(){pending=null;$('review-warning').hidden=true;$('review-warning').textContent='';$('summary').textContent='';$('result').value='';$('drafts').replaceChildren();$('save').disabled=true;}
 function refresh(){
   if(!panel)return;
-  const ctx=context(), sc=scope(ctx);
-  $('scope').textContent=sc?'Карточка: '+sc.name+' · '+(config(ctx).books[sc.avatar]||'лорбук будет создан при сохранении'):'Nocturne выключен для этого чата или нет Chat Completion.';
-  const currentBatch=sc?batchState(ctx):null;
-  const count=currentBatch?.rows.length??0;
-  const hasUser=!!currentBatch?.rows.some(r=>r.role==='user');
-  const reason=busy?'Выполняется операция памяти.':generating()?'Идёт генерация ответа.':!sc?'Нет активного личного чата Chat Completion.':!hasUser?(currentBatch?.changed?'Изменена история: нужна новая точка отсчёта.':'Нет новых пользовательских сообщений.'):'Доступно сообщений: '+count+' из 50. Минимум — одно сообщение пользователя.';
-  const recent=sc?collectMessages(ctx.chat||[],Number($('range').value)):[];
-  const eligible=recent.some(r=>r.role==='user');
-  const unavailable=busy||generating()||!sc||!!pending;
-  $('recent').disabled=unavailable||!eligible;
-  $('range').disabled=busy||!!pending;
-  $('recent-info').textContent=pending?'Сохрани или отмени черновик.':busy||generating()?reason:!sc?$('scope').textContent:!eligible?'В выбранном диапазоне нет твоих сообщений.':'Будет разобрано сообщений: '+recent.length+'. Один платный запрос к модели. Сохранение после проверки.';
-  $('availability').textContent=pending?'Ожидается проверка черновика.':reason;
-  const issue=sc?autoIssue(ctx,currentBatch):'';
-  $('pause').setAttribute?.('data-state',!isAuto(ctx,sc)?'off':issue?'paused':'on');
-  $('pause').textContent=!sc?'':!isAuto(ctx,sc)?'Автопамять выключена.':issue?'Автопамять на паузе. '+issue:'Автопамять включена.';
-  $('retry').hidden=!sc||!isAuto(ctx,sc)||!issue||currentBatch.changed;
-  $('retry').disabled=unavailable;
-  $('analyze').disabled=busy||generating()||!sc||!hasUser||!!pending;
+  const ctx=context(),sc=scope(ctx);
+  const plan=sc?(pending||selection(ctx)):null,mark=sc&&marks(ctx).at(-1);
+  const count=plan?.rows.length||0;
+  $('scope').textContent=sc?(config(ctx).books[sc.avatar]||'Лорбук появится при первом сохранении'):'Нет активного чата';
+  $('beacon').textContent=mark?'Маячок №'+mark.number+' · '+labelDate(ctx,mark.anchors[0]?.date):'Разбор переписки';
+  $('count').textContent=!sc?'Память недоступна':!count?(mark||plan.mode==='legacy'?'Всё разобрано':'Жду сообщений'):countLabel(count);
+  const issue=!sc?'Включи Nocturne в личном чате с Chat Completion.':
+   !ctx.chatMetadata||typeof ctx.saveMetadata!=='function'?'Нельзя сохранить маячок в этом чате.':
+   !count?'Здесь появятся новые сообщения.':
+   !plan.rows.some(r=>r.role==='user')?'Жду твоего первого сообщения после отметки.':'';
+  const hints={first:'Первый сбор охватывает до 50 последних сообщений. Дальше берём только новые.',
+   legacy:'Продолжим с последней сохранённой позиции.',next:'Только новые сообщения после маячка.',
+   adjusted:'История изменилась. Начнём с ближайшей целой отметки, возможны повторы.',
+   lost:'Прежняя отметка не найдена. Возьмём до 50 последних сообщений.'};
+  const calls=plan?.groups.length;
+  $('progress').textContent=pending?'Разбор готов. Проверь воспоминания.':issue||hints[plan.mode];
+  $('recent-info').textContent=issue||pending?'':(calls===1?'Один платный запрос':'Платных запросов · '+calls)+' к модели. Записи проверишь перед сохранением.';
+  $('recent').hidden=!!pending;
+  $('recent').disabled=!!issue||busy||generating();
+  $('recent').textContent=busy?'Подожди…':generating()?'Идёт ответ…':'Собрать воспоминания';
   $('save').disabled=busy||generating()||!pending||!same(pending.scope,sc);
   $('book').disabled=busy||!sc||!!pending;
-  $('import').disabled=busy||!sc||!!pending;
   $('discard').disabled=busy||!pending;
+  $('save').hidden=$('discard').hidden=!pending;
+  $('save').textContent=$('drafts').children.length?'Сохранить выбранное':'Завершить без записей';
   $('reload').disabled=busy||!sc;
-  const state=currentBatch;
-  $('auto').checked=isAuto(ctx,sc);$('auto').disabled=busy||!sc;
-  $('cursor-reset').disabled=unavailable;
-  $('recover').hidden=!state?.changed;
-  $('recover').disabled=unavailable;
-  if(state?.changed)$('recover').textContent=state.recover?'Вернуть в очередь с сообщения №'+(state.recover+1):'Вернуть в очередь с начала';
-  $('progress').textContent=!state?'Нет активного чата.':state.changed?'История изменилась. Сброс отсчёта пропустит текущую очередь.':'Не обработано сообщений: '+state.remaining+'.';
-  $('queue-info').textContent=queueInfo(state,isAuto(ctx,sc)&&!issue);
-  $('analyze').textContent=count?'Разобрать из очереди: '+count+' · 1 запрос':'Разобрать следующий пакет';
 }
 function validateScope(sc){if(!same(sc,scope(context())))throw Error('Чат изменился. Повтори анализ в нужном чате.');}
 async function readBook(ctx,name){
@@ -91,58 +86,51 @@ async function readBook(ctx,name){
   if(!data?.entries||typeof data.entries!=='object'||Array.isArray(data.entries))throw Error('Не удалось прочитать лорбук. Запись отменена.');
   return data;
 }
-function makeJob(ctx,sc,range){
-  const selection=memoryWindow(allRows(ctx),cursor(ctx),range);
-  return {scope:sc,...selection,book:config(ctx).books[sc.avatar],recent:!!range};
-}
 function assertJob(job){
-  validateScope(job.scope);
-  const all=allRows(context());
-  if(job.progress&&fingerprint(all.slice(0,job.progress.count))!==job.progress.hash)throw Error('Сообщения были изменены после анализа.');
-  const ids=new Map(all.map(r=>[r.id,r]));
-  if(job.rows.some(r=>JSON.stringify(r)!==JSON.stringify(ids.get(r.id))))throw Error('Источники были изменены после анализа.');
+ validateScope(job.scope);
+ const ctx=context(),all=allRows(ctx);
+ if((marks(ctx).at(-1)?.number||0)!==job.previous)throw Error('Маячок уже изменился.');
+ if(job.rows.some((r,i)=>JSON.stringify(r)!==JSON.stringify(all[job.start+i])))throw Error('Сообщения изменились. Отмени черновик и повтори разбор.');
 }
-async function analyze(automatic=false,range=0){
-  if(busy||generating()||(automatic&&pending))return;
-  const ctx=context(),sc=scope(ctx);if(!sc)return;
-  let job;
-  try{job=makeJob(ctx,sc,range);}catch(e){if(automatic)pauseAuto(sc,e.message);else status(e.message);refresh();return;}
-  if(automatic&&(!isAuto(ctx,sc)||job.rows.length<50))return;
-  if(!job.rows.some(r=>r.role==='user')){status('Нет новых пользовательских сообщений для анализа.');if(automatic)pauseAuto(sc,'в очередном пакете нет сообщений пользователя');return;}
-  if(!automatic&&pending){status('Сначала сохрани или отмени предыдущий черновик.');return;}
-  if(!automatic){clearTimeout(autoTimer);autoTimer=null;discard();}
-  busy=true;refresh();status((automatic?'Автоматический анализ ':'Анализ ')+job.rows.length+' сообщений текущей моделью…');
-  try{
-    const s=config(ctx),data=job.book?await readBook(ctx,job.book):{entries:{}};
-    job.snapshots=Object.fromEntries(Object.entries(data.entries).map(([uid,e])=>[uid,snapshotEntry(e)]));
-    const existing=analyzerMemories(data.entries);
-    // Refuse huge unbounded inputs instead of silently dropping old memories.
-    if(JSON.stringify(existing).length>180000)throw Error('Лорбук слишком большой для полного сравнения в этой сборке.');
-    assertJob(job);
-    const format=job.recent
-      ? OUTPUT_RULES+'\nВ этот же объект добавь поле "summary" со сводкой последних сообщений на русском (2–4 предложения), даже если оба массива пусты. В сводке используй только переданные сообщения, без секретов, платёжных данных и предположений. Не включай сводку в записи памяти.'
-      : OUTPUT_RULES;
-    const raw=await ctx.generateRaw({systemPrompt:s.prompt+'\n\n'+QUALITY_RULES+'\n\n'+format,prompt:JSON.stringify({messages:job.rows,existing_memories:existing}),responseLength:3000,trimNames:false,prefill:''});
-    assertJob(job);
-    const parsed=job.recent?parseReview(raw,job.rows):{records:validateResult(raw,job.rows)};
-    if(job.recent)$('summary').textContent=parsed.summary||'Модель пропустила сводку.';
-    if(parsed.warning){
-      $('review-warning').textContent='Ошибка карточек. '+parsed.warning;
-      $('review-warning').hidden=false;
-      status('Сводка готова. Ничего не записано в лорбук.');
-      return;
-    }
-    const records=filterRecords(parsed.records,data.entries,blocked(ctx,sc));
-    if(!records.length){await advance(job);status('Новых значимых воспоминаний нет. Обработано '+job.rows.length+' сообщений.');return;}
-    if(automatic){
-      const n=await commitRecords(job,records);
-      await advance(job);status('Автопамять: сохранено или обновлено '+n+' записей. Обработано '+job.rows.length+' сообщений.');
-      if(document.getElementById('nocturne-dashboard')?.open)await loadArchive();
-    }else{
-      pending=job;showDrafts(records);status('Найдено '+records.length+' операций. Проверь карточки и сохрани.');
-    }
-  }catch(e){if(automatic)pauseAuto(sc,e?.message||String(e));else if(same(sc,scope(context())))status('Ошибка: '+(e?.message||String(e)));}
-  finally{busy=false;refresh();}
+async function analyze(){
+ const ctx=context(),sc=scope(ctx);
+ if(!sc||busy||generating()||pending||!ctx.chatMetadata||typeof ctx.saveMetadata!=='function')return;
+ const s=config(ctx),job={scope:sc,...selection(ctx),book:s.books[sc.avatar]};
+ if(!job.rows.some(r=>r.role==='user'))return;
+ const total=job.groups.length;
+ if(total>1&&!confirm('После отметки сообщений — '+job.rows.length+'. Для разбора потребуется платных запросов — '+total+'. Продолжить?'))return;
+ discard();busy=true;refresh();status('Подготавливаю разбор…');
+ try{
+  const data=job.book?await readBook(ctx,job.book):{entries:{}};
+  job.snapshots=Object.fromEntries(Object.entries(data.entries).map(([uid,e])=>[uid,snapshotEntry(e)]));
+  const existing=analyzerMemories(data.entries);
+  if(JSON.stringify(existing).length>180000)throw Error('Лорбук слишком большой для полного сравнения.');
+  const systemPrompt=s.prompt+'\n\n'+QUALITY_RULES+'\n\n'+OUTPUT_RULES+
+   '\nВ этот же объект добавь поле "summary" со сводкой сообщений на русском (2–4 предложения), даже если оба массива пусты. Используй только переданные сообщения, без секретов, платёжных данных и предположений. Не включай сводку в записи памяти.';
+  const summaries=[],all=[];
+  for(const [i,rows] of job.groups.entries()){
+   assertJob(job);
+   status(total===1?'Собираю воспоминания…':'Разбираю переписку · '+(i+1)+' из '+total);
+   const raw=await ctx.generateRaw({systemPrompt,prompt:JSON.stringify({messages:rows,existing_memories:existing}),responseLength:3000,trimNames:false,prefill:''});
+   assertJob(job);
+   const result=parseReview(raw,rows);
+   if(result.summary)summaries.push(result.summary);
+   $('summary').textContent=summaries.join('\n\n');
+   if(result.warning){
+    $('review-warning').textContent=result.warning;$('review-warning').hidden=false;
+    status('Не удалось проверить карточки. Маячок остался на месте.');return;
+   }
+   all.push(...result.records);
+  }
+  const records=filterRecords(all,data.entries,blocked(ctx,sc));
+  if(!records.length){
+   await advance(job);validateScope(sc);
+   status('Новых воспоминаний нет. Маячок №'+job.number+' установлен.');return;
+  }
+  pending=job;showDrafts(records);
+  status('Лишнее можно убрать. После сохранения появится маячок №'+job.number+'.');
+ }catch(e){if(same(sc,scope(context())))status('Разбор остановлен. '+e.message);}
+ finally{busy=false;refresh();}
 }
 async function verifiedRead(ctx,name){
   const r=await fetch('/api/worldinfo/get',{method:'POST',headers:ctx.getRequestHeaders(),body:JSON.stringify({name}),cache:'no-cache'});
@@ -194,9 +182,9 @@ async function save(){
   if(busy||generating()||!pending)return;
   const job=pending;busy=true;refresh();
   try{
-    const records=validateDrafts(readDrafts(),job.rows);
+    const records=reviewDrafts(readDrafts(),job.groups);
     const n=records.length?await commitRecords(job,records):0;
-    await advance(job);const summary=$('summary').textContent;discard();$('summary').textContent=summary;status('Сохранено или обновлено записей: '+n+'.');await loadArchive();
+    await advance(job);validateScope(job.scope);const summary=$('summary').textContent;discard();$('summary').textContent=summary;status(n?'Сохранено записей · '+n:'Маячок установлен без новых записей.');await loadArchive();
   }catch(e){status('Ошибка: '+(e?.message||String(e)));}finally{busy=false;refresh();}
 }
 async function persist(ctx,name,data,expected){
@@ -216,11 +204,11 @@ function showDrafts(records){
     const card=document.createElement('article');card.className='noc-memory-card';
     const type=document.createElement('small');type.textContent=(m.uid===undefined?'Новая · ':'Обновление #'+m.uid+' · ')+labels[m.type]+' · источники '+m.sources.join(', ');
     const title=field('input',m.title,'Заголовок'), content=field('textarea',m.content,'Воспоминание'), keys=field('input',m.keywords.join(', '),'Ключи через запятую');
-    card.append(type,title,content,keys,button('Убрать из черновика',()=>card.remove()));
+    card.append(type,title,content,keys,button('Убрать из черновика',()=>{if(!busy){card.remove();refresh();}}));
     card.read=()=>({...m,title:title.value,content:content.value,keywords:keys.value.split(',').map(k=>k.trim()).filter(Boolean)});
     card.original=m;
     const hint=document.createElement('small');hint.setAttribute?.('data-draft-lock','');
-    hint.textContent='Твои правки защитят эту запись от автообновления.';
+    hint.textContent='Изменённая вручную запись будет защищена.';
     card.append(hint);
     $('drafts').append(card);
   }
@@ -276,50 +264,25 @@ async function editEntry(e,sc,patch){
     await loadArchive();
   }catch(e){$('archive-status').textContent='Ошибка: '+e.message;}finally{busy=false;refresh();}
 }
-function scheduleAuto(){
-  if(autoTimer!==null)clearTimeout(autoTimer);
-  const ctx=context(),sc=scope(ctx);
-  if(!isAuto(ctx,sc)||pending||busy)return;
-  autoRetries=0;
-  const tick=()=>{
-    autoTimer=null;const live=context();
-    if(!same(sc,scope(live))||!isAuto(live,sc)||pending||busy)return;
-    if(generating()){if(++autoRetries<15)autoTimer=setTimeout(tick,500);return;}
-    const state=batchState(live);
-    if(autoIssue(live,state)){refresh();return;}
-    if(state.remaining>=50)void analyze(true);
-  };
-  autoTimer=setTimeout(tick,1000);
-}
 export function initMemory(){
   const parent=document.querySelector('#nocturne-suite-settings .inline-drawer-content');if(!parent||document.getElementById('nocturne-memory-alpha'))return;
   panel=document.createElement('section');panel.id='nocturne-memory-alpha';
-  panel.innerHTML=`<div class="noc-memory-top"><h3>Память</h3><small data-nm="scope"></small></div>
-  <small data-nm="memory-scope">У разрешённых чатов одной карточки общий лорбук. Отсчёт сообщений отдельный для каждого чата. Для сравнения модель получает все включённые записи лорбука.</small>
-  <details><summary>Лорбук и сохранённые воспоминания</summary>
+  panel.innerHTML=`<div class="noc-memory-top"><small data-nm="beacon"></small><h3 data-nm="count"></h3><small data-nm="progress"></small></div>
+  <button type="button" class="menu_button" data-nm="recent">Собрать воспоминания</button>
+  <small data-nm="recent-info"></small>
+  <p data-nm="summary" style="white-space:pre-wrap;overflow-wrap:anywhere" aria-live="polite"></p>
+  <small data-nm="review-warning" data-state="warning" hidden role="alert"></small>
+  <p data-nm="status" role="status"></p>
+  <div data-nm="drafts"></div>
+  <button type="button" class="menu_button" data-nm="save" disabled>Сохранить выбранные воспоминания</button><button type="button" class="menu_button" data-nm="discard" disabled>Отменить черновик</button>
+  <details><summary>Сохранённые воспоминания</summary><small data-nm="scope"></small>
   <label>Лорбук памяти <select data-nm="book" class="text_pole"></select></label>
   <button type="button" class="menu_button" data-nm="reload">Обновить список и записи</button>
   <p data-nm="archive-status"></p><input data-nm="search" class="text_pole" placeholder="Поиск воспоминаний">
   <div data-nm="archive"></div></details>
-  <hr><h3>Разобрать переписку</h3>
-  <label>Последние сообщения <select class="text_pole" data-nm="range"><option>10</option><option>25</option><option selected>50</option></select></label>
-  <button type="button" class="menu_button" data-nm="recent">Сводка и воспоминания</button>
-  <small data-nm="recent-info"></small>
-  <small>Повторный разбор не меняет отсчёт автопамяти. Сводка видна только здесь.</small>
-  <p data-nm="summary" style="white-space:pre-wrap;overflow-wrap:anywhere" aria-live="polite"></p>
-  <small data-nm="review-warning" data-state="warning" hidden role="alert"></small>
-  <p data-nm="status" role="status">Готово к анализу.</p>
-  <div data-nm="drafts"></div>
-  <button type="button" class="menu_button" data-nm="save" disabled>Сохранить выбранные воспоминания</button><button type="button" class="menu_button" data-nm="discard" disabled>Отменить черновик</button>
-  <hr><h3>Очередь новых сообщений</h3>
-  <small role="status" data-nm="pause"></small><button type="button" class="menu_button" data-nm="retry" hidden>Повторить автопроверку · до 1 запроса</button>
-  <label class="checkbox_label"><input type="checkbox" data-nm="auto"> Автопамять · каждые 50 новых сообщений для этой карточки</label>
-  <small data-nm="progress"></small><small data-nm="queue-info"></small><button type="button" class="menu_button" data-nm="recover" hidden></button><button type="button" class="menu_button" data-nm="cursor-reset">Начать отсчёт с текущего момента</button>
-  <button type="button" class="menu_button" data-nm="analyze">Проанализировать до 50 новых сообщений</button><small data-nm="availability"></small>
-  <small>Один платный запрос к активной модели. Ручной режим — предпросмотр; автоматический — сохранение без подтверждения.</small>
-  <details><summary>Восстановить предыдущий результат без API</summary><textarea data-nm="result" class="text_pole" rows="5" placeholder="Вставь JSON предыдущего анализа"></textarea><button type="button" class="menu_button" data-nm="import">Загрузить в предпросмотр</button></details>
+  <small>Лорбук общий для разрешённых чатов персонажа. Маячки у каждого чата свои. Модель сравнивает переписку со включёнными записями.</small>
   <details><summary>Промпт анализатора</summary><textarea data-nm="prompt" class="text_pole" rows="8"></textarea><button type="button" class="menu_button" data-nm="reset">Сбросить промпт</button></details>
-  <small>Автоанализ работает только в открытом личном чате. Ошибка останавливает автоматический режим; ручные правки защищены.</small>`;
+`;
   const dlg=document.createElement('dialog');dlg.id='nocturne-dashboard';
   dlg.innerHTML='<header><b><i class="fa-solid fa-moon"></i> Nocturne Suite</b><button type="button" class="menu_button" data-close aria-label="Закрыть">✕</button></header><div class="noc-dashboard-body"></div>';
   const scopeBar=document.createElement('div');scopeBar.className='noc-scope-bar';scopeBar.innerHTML='<label class="checkbox_label"><span>Включить Nocturne в этом чате</span><input type="checkbox" data-noc-chat></label><label class="checkbox_label"><span>Общий выключатель</span><input type="checkbox" data-noc-global></label><small data-noc-scope-state></small>';dlg.querySelector('header').after(scopeBar);
@@ -329,7 +292,7 @@ export function initMemory(){
   localSwitch.onchange=()=>{setChatAllowed(context(),localSwitch.checked);changed();};globalSwitch.onchange=()=>{setGlobalEnabled(context(),globalSwitch.checked);changed();};
   const body=dlg.querySelector('.noc-dashboard-body');body.append(panel);document.body.append(dlg);
   dlg.querySelector('[data-close]').onclick=()=>dlg.close();
-  const open=()=>{if(!dlg.open)dlg.showModal();refreshScopeUI();refresh();loadArchive();refreshCalendar();refreshTheme();};
+  const open=()=>{if(!dlg.open){body.scrollTop=0;dlg.showModal();}window.dispatchEvent(new Event('nocturne:clock'));refreshScopeUI();refresh();loadArchive();refreshCalendar();refreshTheme();};
   const timePanel=document.getElementById('nocturne-suite-settings');
   const launch=document.createElement('button');launch.type='button';launch.className='menu_button';launch.textContent='Открыть Nocturne Suite';launch.onclick=open;timePanel.before(launch);
   const nav=document.createElement('nav');nav.className='noc-dashboard-nav';
@@ -339,50 +302,26 @@ export function initMemory(){
   nav.append(memTab,timeTab,calTab,themeTab);body.before(nav);
   body.append(timePanel);
   const calPanel=mountCalendar(body),themePanel=mountTheme(body);mountStickers();
-  function selectTab(tab){for(const [key,view,btn] of [['memory',panel,memTab],['time',timePanel,timeTab],['calendar',calPanel,calTab],['theme',themePanel,themeTab]]){view.hidden=tab!==key;btn.setAttribute('aria-pressed',String(tab===key));}if(tab==='calendar')refreshCalendar();if(tab==='theme')refreshTheme();}
+  function selectTab(tab){body.scrollTop=0;if(tab==='time')window.dispatchEvent(new Event('nocturne:clock'));for(const [key,view,btn] of [['memory',panel,memTab],['time',timePanel,timeTab],['calendar',calPanel,calTab],['theme',themePanel,themeTab]]){view.hidden=tab!==key;btn.setAttribute('aria-pressed',String(tab===key));}if(tab==='time')window.dispatchEvent(new Event('nocturne:clock'));if(tab==='calendar')refreshCalendar();if(tab==='theme')refreshTheme();}
   selectTab('memory');
   const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<div class="fa-solid fa-moon extensionsMenuExtensionButton" aria-hidden="true"></div><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);refreshScopeUI();};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
-  $('range').onchange=refresh;
-  $('recent').onclick=()=>analyze(false,Number($('range').value));
-  $('retry').onclick=()=>{const ctx=context();if(!scope(ctx)||busy||pending)return;delete config(ctx).pauses[chatIdentity(ctx)];ctx.saveSettingsDebounced();refresh();scheduleAuto();};
-  $('auto').onchange=()=>{const ctx=context(),sc=scope(ctx);if(!sc)return;config(ctx).auto[sc.avatar]=$('auto').checked;ctx.saveSettingsDebounced();refresh();if(isAuto(ctx,sc))scheduleAuto();};
-  async function reposition(recover){
-    const ctx=context(),sc=scope(ctx);
-    if(!sc||busy||pending||generating())return;
-    const all=allRows(ctx),state=nextBatch(all,cursor(ctx));
-    if(recover&&!state.changed)return;
-    const count=recover?state.recover:all.length;
-    const question=recover
-      ? 'В очереди будет сообщений: '+(all.length-count)+'. Сохранённые записи останутся, проверь их отдельно. Сейчас запроса к модели не будет.'+(isAuto(ctx,sc)?' При следующем ответе возможен платный автоанализ.':'')
-      : 'Начать отсчёт с конца переписки? Вся текущая очередь будет пропущена. Ручной разбор и сохранённые записи останутся.';
-    if(!confirm(question))return;
-    clearTimeout(autoTimer);autoTimer=null;busy=true;refresh();
-    try{
-      await advance({scope:sc,progress:makeCursor(all,count)});validateScope(sc);
-      delete config(ctx).pauses[chatIdentity(ctx)];ctx.saveSettingsDebounced();
-      status(recover?'Очередь восстановлена. Записи в лорбуке не изменились.':'Новая точка отсчёта установлена.');
-    }catch(e){if(same(sc,scope(context())))status('Ошибка: '+e.message);}
-    finally{busy=false;refresh();}
-  }
-  $('recover').onclick=()=>reposition(true);
-  $('cursor-reset').onclick=()=>reposition(false);
+  $('recent').onclick=analyze;
   $('reload').onclick=loadArchive;$('search').oninput=renderArchive;$('discard').onclick=()=>{discard();status('Черновик отменён. Отсчёт не изменился.');refresh();};
   $('book').onchange=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;const name=$('book').value;if(name)config(ctx).books[sc.avatar]=name;else delete config(ctx).books[sc.avatar];ctx.saveSettingsDebounced();await loadArchive();};
-  $('import').onclick=()=>{try{const ctx=context(),sc=scope(ctx);if(!sc||busy)return;const rows=collectMessages(ctx.chat||[],50);const records=validateResult($('result').value,rows);if(records.some(m=>m.uid!==undefined))throw Error('Импорт обновлений не поддерживается.');pending={scope:sc,rows,book:config(ctx).books[sc.avatar]};showDrafts(records);status('Загружено '+records.length+' записей без API.');refresh();}catch(e){status('Ошибка импорта: '+e.message);}};
   $('prompt').value=config(context()).prompt;
   $('prompt').addEventListener('change',()=>{const ctx=context();config(ctx).prompt=$('prompt').value;ctx.saveSettingsDebounced();});
   $('reset').addEventListener('click',()=>{const ctx=context();config(ctx).prompt=DEFAULT_PROMPT;$('prompt').value=DEFAULT_PROMPT;ctx.saveSettingsDebounced();});
-  $('analyze').addEventListener('click',()=>analyze(false));$('save').addEventListener('click',save);
+  $('save').addEventListener('click',save);
   const ctx=context(),on=(key,fn)=>{if(ctx.eventTypes[key])ctx.eventSource.on(ctx.eventTypes[key],fn);};
-  window.addEventListener('nocturne:scope-changed',()=>{clearTimeout(autoTimer);autoTimer=null;loadSeq++;discard();savedEntries=[];renderArchive();status(suiteActive(context())?'Nocturne включён.':'Nocturne приостановлен.');refresh();refreshScopeUI();if(dlg.open&&suiteActive(context()))loadArchive();});
-  on('CHAT_CHANGED',()=>{refreshScopeUI();clearTimeout(autoTimer);autoTimer=null;discard();savedEntries=[];renderArchive();status('Чат изменился.');refresh();if(dlg.open)loadArchive();scheduleAuto();});
-  on('MAIN_API_CHANGED',()=>{clearTimeout(autoTimer);autoTimer=null;discard();refresh();});
+  window.addEventListener('nocturne:scope-changed',()=>{loadSeq++;discard();savedEntries=[];renderArchive();status(suiteActive(context())?'Nocturne включён.':'Nocturne приостановлен.');refresh();refreshScopeUI();if(dlg.open&&suiteActive(context()))loadArchive();});
+  on('CHAT_CHANGED',()=>{refreshScopeUI();discard();savedEntries=[];renderArchive();status('');refresh();if(dlg.open)loadArchive();});
+  on('MAIN_API_CHANGED',()=>{discard();status('');refresh();});
   // Read ST's live state rather than latching GENERATION_STARTED (also emitted on dry runs).
   const deferRefresh=()=>{refresh();setTimeout(refresh,100);};
   for(const event of ['GENERATION_STARTED','GENERATION_AFTER_COMMANDS','GENERATION_ENDED','GENERATION_STOPPED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_SWIPED','MESSAGE_EDITED','CHARACTER_SELECTED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,deferRefresh);
   if(document.body)new MutationObserver(refresh).observe(document.body,{attributes:true,attributeFilter:['data-generating']});
-  on('GENERATION_ENDED',scheduleAuto);on('CHARACTER_MESSAGE_RENDERED',scheduleAuto);
+
   panel.addEventListener('pointerenter',refresh);
   refreshScopeUI();refresh();
 }

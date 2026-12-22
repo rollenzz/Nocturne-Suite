@@ -44,17 +44,15 @@
   flex:0 0 auto!important;width:auto!important;min-width:44px!important;min-height:40px!important;
   white-space:nowrap!important;font-size:.9em;gap:5px;
 }
-#nocturne-dashboard button[data-nm="reload"],#nocturne-dashboard button[data-nm="recent"],#nocturne-dashboard button[data-nm="retry"],#nocturne-dashboard button[data-nm="analyze"],
+#nocturne-dashboard button[data-nm="reload"],#nocturne-dashboard button[data-nm="recent"],
 #nocturne-dashboard button[data-nm="save"],#nocturne-dashboard button[data-nm="discard"],
-#nocturne-dashboard button[data-nm="import"],#nocturne-dashboard button[data-nm="reset"],
-#nocturne-dashboard button[data-noc="check"]{width:100%!important;margin:5px 0!important}
+#nocturne-dashboard button[data-nm="reset"]{width:100%!important;margin:5px 0!important}
 #nocturne-dashboard .noc-dashboard-body{min-width:0;overflow-x:hidden}
 
 /* Wand item uses the same single row structure as native extension actions. */
 #extensionsMenu #nocturne-wand{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important;width:100%!important;min-width:0!important;box-sizing:border-box!important;text-align:left!important;white-space:nowrap!important;position:relative!important;left:auto!important;right:auto!important;transform:none!important}
 #extensionsMenu #nocturne-wand>i{flex:0 0 1.25em;text-align:center}
 #extensionsMenu #nocturne-wand>span{flex:1 1 auto;min-width:0;white-space:normal;word-break:normal}
-#nocturne-dashboard button[data-nm="cursor-reset"]{width:100%!important;margin:5px 0!important}
 
 /* Native menu icon class belongs only to the icon (ST makes it pointer-events:none). */
 #extensionsMenu #nocturne-wand{
@@ -244,7 +242,7 @@ body.noc-ios-active #send_but{color:#dfb7ba!important}
 }
 #nocturne-dashboard button.menu_button:active,#noc-sticker-picker button.menu_button:active{background:#48484e!important}
 #nocturne-dashboard button.menu_button:disabled{opacity:.42!important}
-#nocturne-dashboard button[data-nm="recent"],#nocturne-dashboard button[data-nm="retry"],#nocturne-dashboard button[data-nm="analyze"],#nocturne-dashboard button[data-nm="save"],
+#nocturne-dashboard button[data-nm="recent"],#nocturne-dashboard button[data-nm="save"],
 #nocturne-dashboard button[data-ncal="esave"],#nocturne-dashboard button[data-ncal="psave"]{background:#551616!important;color:#fff!important}
 #nocturne-dashboard .text_pole{
  border:0!important;border-radius:11px!important;background:#303035!important;color:#f5f5f7!important;
@@ -685,11 +683,6 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
   background: #211e22 !important;
   border: 1px solid #65505a !important;
 }
-#nocturne-dashboard #nocturne-memory-alpha [data-nm="range"] {
-  width: 84px;
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
 #nocturne-dashboard #nocturne-memory-alpha button.menu_button {
   min-height: 46px !important;
   font-size: 15px;
@@ -703,11 +696,6 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
   background: linear-gradient(115deg, #943c51, #6e2036) !important;
   color: white !important;
   font-weight: 700 !important;
-}
-#nocturne-dashboard #nocturne-memory-alpha button[data-nm="cursor-reset"] {
-  background: transparent !important;
-  border: 1px solid var(--nm-edge) !important;
-  color: var(--nm-rose) !important;
 }
 #nocturne-dashboard #nocturne-memory-alpha button.menu_button:disabled {
   background: #302b30 !important;
@@ -731,24 +719,12 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
   font-size: 14px;
   color: #f6d9db;
 }
-#nocturne-dashboard #nocturne-memory-alpha [data-nm="pause"]:not(:empty) {
-  padding-left: 10px;
-  border-left: 3px solid #83727a;
-}
-#nocturne-dashboard #nocturne-memory-alpha [data-nm="pause"][data-state="on"] {
-  color: #afe5ca !important;
-  border-color: #78b79a;
-}
 #nocturne-dashboard #nocturne-memory-alpha :is([data-state="warning"],[data-state="paused"]):not(:empty) {
   padding: 10px 12px;
   border-radius: 10px;
   background: #402f26;
   color: #ffdaa4 !important;
   border-left: 3px solid #dba560;
-}
-#nocturne-dashboard #nocturne-memory-alpha :is([data-nm="queue-info"],[data-nm="progress"]) {
-  font-variant-numeric: tabular-nums;
-  color: #efdbdf !important;
 }
 #nocturne-dashboard #nocturne-memory-alpha .noc-memory-card {
   border: 1px solid var(--nm-edge) !important;
@@ -788,11 +764,6 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
     flex: none;
     overflow: visible;
   }
-}
-#nocturne-dashboard #nocturne-memory-alpha button[data-nm="recover"] {
-  width: 100% !important;
-  margin-block: 6px !important;
-  background: #603041 !important;
 }
 #nocturne-dashboard #nocturne-memory-alpha small:not([hidden]) { display: block }
 #nocturne-dashboard #nocturne-memory-alpha button.menu_button[hidden] { display: none !important }
@@ -972,3 +943,35 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 #nch .nch-talk small{font-size:11px}
 #nch .nch-talk select{margin:0;width:auto;max-width:51%;min-height:34px;background:#302328;color:#f6e5e6;border:1px solid #663a45;border-radius:10px;padding:4px 7px;font:inherit;cursor:pointer}
 #nch .nch-list .nch-talk{margin-bottom:10px}
+
+/* Collapsed board stays outside the scrolling message list. */
+#nch-bar[hidden]{display:none!important}
+#nch-bar{
+ appearance:none;box-sizing:border-box;display:flex;align-items:center;flex:0 0 38px;
+ width:100%;margin:0;padding:0 16px;gap:10px;cursor:pointer;touch-action:manipulation;
+ font:600 14px/1.2 "Nocturne Nunito",system-ui,sans-serif;text-shadow:none;color:#fff4ed;
+ background:linear-gradient(100deg,#38252b,#211e22 72%);border:0;border-bottom:1px solid #55363f;
+}
+#nch-bar svg{width:21px;height:22px;flex:none}
+#nch-bar small{font-size:12px;color:#c4adb1;font-weight:400}
+#nch-bar b{margin-left:auto;font-size:13px;color:#f5bec1}
+#nch-bar i{width:7px;height:7px;transform:rotate(45deg);border-right:2px solid #f5bec1;border-bottom:2px solid #f5bec1;margin:-4px 3px 0 0}
+#nch-bar:active{background:#462e36}
+#sheld:has(>#nch-bar:not([hidden]))>#chat{min-height:0!important;flex:1 1 0%!important}
+@media(max-width:350px){#nch-bar small{display:none}}
+#chat.noc-messenger .noc-chip,#noc-reactions .noc-option,#nocturne-dashboard [data-theme-key="quickEmoji"]{
+ font-family:"Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",emoji,system-ui!important;font-variant-emoji:emoji!important
+}
+#chat .noc-message-time[data-beacon]::after{content:"⚑ " attr(data-beacon);margin-inline-start:5px;color:#da949f;font:600 10px/1 system-ui}
+#nocturne-dashboard :is([data-nm="summary"],[data-nm="status"],[data-nm="recent-info"],[data-nm="drafts"]):empty{display:none!important}
+#nocturne-dashboard #nocturne-memory-alpha [data-nm="beacon"]{font-weight:600;color:#ffc8cc!important;margin-bottom:6px}
+#nocturne-dashboard #nocturne-memory-alpha [data-nm="progress"]{margin:6px 0 0}
+#nocturne-dashboard #nocturne-memory-alpha [data-nm="recent"]{margin:12px 0 5px!important}
+#nocturne-dashboard #nocturne-memory-alpha [data-nm="recent-info"]{margin:2px 0 14px}
+#nocturne-dashboard .noc-days{margin:14px 0;border-radius:16px;overflow:hidden;background:#29262c}
+#nocturne-dashboard .noc-days>div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px;font-size:15px}
+#nocturne-dashboard .noc-days>div:first-child{background:linear-gradient(105deg,#482934,#602c39);color:#fff3ec}
+#nocturne-dashboard .noc-days>div+div{border-top:1px solid #ffffff0f}
+#nocturne-dashboard .noc-days b{font-weight:600}
+#nocturne-dashboard #nocturne-suite-settings h3{margin:16px 0 6px}
+#nocturne-dashboard #nocturne-suite-settings p{font-size:15px;line-height:1.45;margin:6px 0}

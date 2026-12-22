@@ -1,5 +1,5 @@
 import {chatIdentity} from './scope.js';
-import {enabled,eligible,emojis,excerpt,indexChat,info,linkReply,quickEmoji,toggleReaction,cancelMessenger,savedEmoji,pinVisibleReactions} from './messenger-core.js';
+import {enabled,eligible,emojis,displayEmoji,excerpt,indexChat,info,linkReply,quickEmoji,toggleReaction,cancelMessenger,savedEmoji,pinVisibleReactions} from './messenger-core.js';
 
 const ctx=()=>globalThis.SillyTavern.getContext();
 const byId=id=>document.getElementById(id);
@@ -86,7 +86,7 @@ function picker(r,el){
  menu.setAttribute('aria-label','Реакции и ответ');
  for(const emoji of emojis){
   const active=savedEmoji(info(r.m)?.mine)===emoji;
-  const b=button('noc-option',emoji,(active?'Снять ':'Поставить ')+emoji);
+  const b=button('noc-option',displayEmoji(emoji),(active?'Снять ':'Поставить ')+emoji);
   b.setAttribute('aria-pressed',String(active));b.onclick=()=>react(r,emoji);menu.append(b);
  }
  const answer=button('noc-answer','↩  Ответить','Ответить на сообщение');
@@ -104,7 +104,7 @@ function chips(m,mine,other){
  for(const emoji of new Set([mine,other].filter(Boolean))){
   const own=emoji===mine,both=own&&mine===other;
   const label=both?'Вы оба':own?'Ты':sender({is_user:false});
-  const b=button('noc-chip',emoji+(both?' 2':''),label+' · '+emoji+(own?' · снять':' · добавить'));
+  const b=button('noc-chip',displayEmoji(emoji)+(both?' 2':''),label+' · '+emoji+(own?' · снять':' · добавить'));
   b.setAttribute('aria-pressed',String(own));
   if(!own&&!emojis.includes(emoji)){b.disabled=true;b.title=label+' · '+emoji;b.setAttribute('aria-label',b.title);}
   const r=ref(m);b.onclick=()=>react(r,emoji);box.append(b);
@@ -131,7 +131,7 @@ export function renderMessenger(chat){
   if(!v&&!old&&!block.classList.contains('noc-react-only')&&!block.querySelector('.noc-quote,.noc-chips'))continue;
   const target=ids.get(v?.reply),source=Number.isInteger(target)?c.chat[target]:null;
   const mine=savedEmoji(v?.mine),other=hearts.get(v?.id);
-  const only=!!(v?.only&&v.react?.emoji===m.mes&&Number.isInteger(ids.get(v.react.to)));
+  const only=!!(v?.only&&displayEmoji(v.react?.emoji)===displayEmoji(m.mes)&&Number.isInteger(ids.get(v.react.to)));
   const signature=JSON.stringify([v?.id,v?.reply,mine,other,source&&excerpt(source),only]);
   if(old?.signature===signature&&old.m===m&&old.source===source&&old.bubble===bubble&&(!old.chips||old.chips.isConnected)&&(!old.quote||old.quote.isConnected))continue;
   changed=true;

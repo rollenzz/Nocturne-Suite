@@ -48,14 +48,14 @@ export function chessIntent(c,index,g,visible,review=false){
 function voiceNote(c,index,mode){
  const prior=c.chat.slice(Math.max(0,index-7),index).filter(m=>m.is_user===false&&!m.is_system).slice(-3);
  const notes=[];
- if(prior.some(m=>/кот[её]нок/iu.test(m.mes)))notes.push('Сейчас обойдись без прозвищ и обращений. Близость уже чувствуется.');
+ if(prior.some(m=>/кот[её]нок/iu.test(m.mes)))notes.push('Можно обойтись без повторного обращения.');
  if(prior.some(m=>/сда[её]шься|спасать|спасай|разрешить переходить|ты наконец|неужели/iu.test(m.mes)))notes.push('Оставь прежнюю поддёвку в прошлом. Можно удивиться, признать её удачный ход или просто отозваться без вопроса.');
  if(mode==='swipe'||mode==='regenerate'){
   notes.push('Выбери другую интонацию и мысль. Факты на доске сохраняются.');
   // Only pattern flags, never rejected text, enter the prompt.
   const drafts=mode==='swipe'?c.chat[index]?.swipes||[]:[];
   if(drafts.some(t=>/неужели|сда[её]шься|наконец|переходить/iu.test(t)))notes.push('Ответь прямо, без риторического вопроса, снисхождения и предложений сдаться или переиграть.');
-  if(drafts.some(t=>/кот[её]нок/iu.test(t)))notes.push('Без прозвищ.');
+  if(drafts.some(t=>/кот[её]нок/iu.test(t)))notes.push('Прозвище можно опустить.');
  }
  return notes.join(' ');
 }
@@ -68,7 +68,7 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment,trigg
  const note=voiceNote(c,index,data.type);
  const source=['swipe','regenerate'].includes(data.type)?data.type:moment?'chess_auto':
   trigger==='external_auto'?'external_auto':c.chat[index-1]?.is_user?'reply':trigger==='empty'?'empty':'continuation';
- const trace=(game,ply,kind)=>({id:game.id,ply,source,kind,version:'0.10.3'});
+ const trace=(game,ply,kind)=>({id:game.id,ply,source,kind,version:'0.11.0'});
  if(moment&&g?.id===moment.id&&addMoment(data,{...moment,context:[moment.context,note].filter(Boolean).join('\n')})){
   const {id,key,ply,kind,done}=moment;
   return {scope:chatIdentity(c),mode:data.type,index,id,allowed:'',trace:trace(g,moment.ply,moment.kind),snapshot:{id,key,ply,kind,done}};
@@ -110,7 +110,7 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment,trigg
   }
  }
  if(!hint)return;
- if(game&&(g?.status==='active'||review||topic&&g?.status==='done')&&note)hint+='\n'+note;
+ if(game&&(topic||reaction)&&(g?.status==='active'||review||g?.status==='done')&&note)hint+='\n'+note;
  const next=rows.slice();
  next.splice(first,0,{role:'system',content:hint.trim()});
  data.messages=next;

@@ -21,7 +21,7 @@ function openingMode(ctx,job,now=Date.now()){
  if(workEnd&&before&&before<workEnd&&workEnd<=now&&now-workEnd<=3*3600000&&
     job.mode==='normal')return 'afterWork';
  if(d.game)return 'ordinary';
- if(d.checkIn)return 'open';
+ if(d.checkIn||d.echo||d.repeated)return 'open';
  // The thread module remains available for an occasional longer exchange.
  return Math.random()<1/3?'thread':'open';
 }

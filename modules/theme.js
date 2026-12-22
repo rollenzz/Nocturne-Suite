@@ -1,4 +1,5 @@
-import {emojis,quickEmoji} from './messenger-core.js';
+import {BEACONS,collectMessages,locateBeacon} from './memory-core.js';
+import {emojis,quickEmoji,displayEmoji} from './messenger-core.js';
 import {renderMessenger,deferTools} from './messenger.js';
 import {suiteActive} from './scope.js';
 import {mountMusic} from './music.js';
@@ -29,6 +30,15 @@ export function messageTime(value,legacyParser){
 function renderTimestamps(){
  if(!chat)return;
  const c=ctx(),show=chat.classList.contains('noc-ios-timestamps');
+ const beacons=show&&suiteActive(c)?c.chatMetadata?.[BEACONS]:null;
+ const flags=new Map();
+ if(beacons?.length){
+  const messages=collectMessages(c.chat,Infinity);
+  for(const mark of beacons){
+   const hit=locateBeacon(messages,mark);
+   if(hit?.exact)flags.set(messages[hit.index].id,mark.number);
+  }
+ }
  for(const row of rows(chat)){
   const block=row.querySelector(':scope > .mes_block'),bubble=block?.querySelector(':scope > .mes_text');
   if(!block||!bubble)continue;
@@ -39,6 +49,8 @@ function renderTimestamps(){
   if(!time){if(label)label.remove();continue;}
   if(!label){label=document.createElement('span');label.className='noc-message-time';}
   if(label.textContent!==time)label.textContent=time;
+  if(flags.has(id))label.dataset.beacon=String(flags.get(id));
+  else if(label.dataset?.beacon)delete label.dataset.beacon;
   // Only our own timestamp moves. Tavern owns the swipe controls and their listeners.
   if(row.classList.contains('noc-swipe-docked')){
    if(label.parentElement!==row)row.append(label);
@@ -179,7 +191,7 @@ export function mountTheme(parent){
  <div class="noc-settings-group">
  <label class="checkbox_label"><span>Режим мессенджера</span><input type="checkbox" data-theme-key="enabled"></label>
  <label class="checkbox_label"><span>Реакции и ответы</span><input type="checkbox" data-theme-key="messenger"></label>
- <label class="checkbox_label"><span>Двойной тап</span><select data-theme-key="quickEmoji">${emojis.map(e=>'<option>'+e+'</option>').join('')}</select></label>
+ <label class="checkbox_label"><span>Двойной тап</span><select data-theme-key="quickEmoji">${emojis.map(e=>'<option value="'+e+'">'+displayEmoji(e)+'</option>').join('')}</select></label>
  <small>Удерживай сообщение для выбора реакции. Коротко потяни влево, чтобы ответить. Длинный свайп листает варианты. Реакции и цитаты передаются модели при следующем запросе.</small>
  <label class="checkbox_label"><span>Показывать аватарки</span><input type="checkbox" data-theme-key="avatars"></label>
  <label class="checkbox_label"><span>Анимации сообщений</span><input type="checkbox" data-theme-key="animations"></label>
