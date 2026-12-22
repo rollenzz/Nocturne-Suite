@@ -15,6 +15,9 @@ const supposition=/(?:^|[.!?]\s+)(?:похоже|видимо|судя по|на
 // exchange for empty sends. No names or chat-specific topics are hardcoded.
 const story=/(?:^|[^\p{L}])(?:наш(?:[её]л|л[аи])|наткнул(?:ся|ась|ись)|притащил[аи]?|утащил[аи]?|подобрал[аи]?|украсть|утащить|стащить|стащил[аи]?|прибер[её]г|для твоей коллекции|только что (?:мне|у меня|(?:по)?пытал(?:ся|ась|ись)|решил[аи]?)|из моих людей)(?!\p{L})/iu;
 const meta=/(?:хочется|захотелось|хочу|просто хотел).{0,55}(?:твоего внимания|тебя в этом разговоре|послушать тебя|тебе написать|продолжить разговор|услышать)/iu;
+// Detect the stock rebuttal across punctuation, even when split across bubbles.
+// The cue stays conditional. A factual correction can have similar syntax.
+const reframing=/(?:^|[^\p{L}])ты\s+не\s+[^.!?…]{1,72}?(?:[.!?…,;:—–-]+\s*|\s+)(?:\[\[bubble\]\]\s*)?(?:а\s+)?(?:ты\s+)?(?:просто|всего лишь)(?!\p{L})/iu;
 function themes(text){
  return words(clean(text)).filter(w=>w.length>=6&&!/^(?:котор|теперь|только|сейча|просто|твоег|потом|твоей|сегод|похож|кажет|почему|хорош|своег|однак|впрочем|котен)/u.test(w)).map(w=>w.slice(0,6));
 }
@@ -35,7 +38,7 @@ export function draftProfile(row,exchange=[]){
  const some=re=>drafts.some(t=>re.test(t));
  const delivered=new Set(exchange.filter(m=>m&&!m.is_system).flatMap(m=>themes(m.mes)));
  const echo=delivered.size>0&&drafts.some(t=>themes(t).some(w=>delivered.has(w)));
- return {count:drafts.length,openings,repeated,question:some(/\?/),echo,story:some(story),meta:some(meta),
+ return {count:drafts.length,openings,repeated,reframing:drafts.slice(0,3).some(t=>reframing.test(t)),question:some(/\?/),echo,story:some(story),meta:some(meta),
   voice:some(/(?:услышать тебя|слышать тебя|тво(?:й|его|им|й же) голос|в этом интерфейсе)/iu),
   projection:some(/(?:ты (?:сама )?уже (?:закончила|освободилась|дома)|твой рабочий день|когда ты работаешь|собираешься (?:ли ты )?(?:уже )?домой)/iu),
   // Classify only the last few alternatives. A previous question about one
@@ -53,6 +56,7 @@ export function draftProfile(row,exchange=[]){
 // Repetition and dialogue intent, never a variant number, determine the cue.
 export function retryCue(d){
  if(!d?.count)return '';
+ if(d.reframing)return 'Если она огорчена, пропусти опровержение и объяснение её чувств. Дай ей почувствовать, как она тебе дорога. Подойдёт одна личная деталь из вашей переписки. Можно закончить на ней, без встречного вопроса. Если она прямо попросила помощи, ответь по существу.';
  if(d.projection)return 'Опирайся на её последние слова. Если она интересуется тобой, дай ей ответ про себя без встречной проверки того, где она и что делает.';
  if(d.voice)return 'Попробуй выразить отношение прямо в паре слов. Останься в моменте переписки. Если она спросила о чувствах, можно ответить только на это.';
  if(d.coaching)return 'Если она откликнулась на твоё приглашение, продолжи свою затею. Её внимание уже у тебя. Оставь за кадром распоряжения, упражнения и догадки о том, чем она занята. Если она прямо просит помощи, ответь по существу.';

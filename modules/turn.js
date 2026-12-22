@@ -24,6 +24,12 @@ function cleanHistorical(m){
  if(!Array.isArray(m.content))return m;
  return {...m,content:m.content.map(p=>p?.type==='text'?{...p,text:removeClockLines(p.text)}:p)};
 }
+// Conditional voice guidance belongs to the dialogue, not a stored mood.
+// Leave the interpretation of jokes and vulnerable moments to the full exchange.
+const closeness='Когда ей больно или она себя ругает, приласкай её словами. '+
+ 'Оставь за кадром опровержения, обидные ярлыки и догадки о причинах. '+
+ 'Если видишь её старания, ласково похвали за что-то конкретное, что она уже сделала. Ласковое обращение может родиться из её рассказа. '+
+ 'На этом можно остановиться без расспросов и урока. Прямая просьба и безопасность всегда важнее стиля.';
 let pending=null;
 export function cancelTurn(){pending=null;}
 export function prepareTurn(c,data,now=new Date()){
@@ -39,11 +45,14 @@ export function prepareTurn(c,data,now=new Date()){
  const hints=[];
  if(note)hints.push(note);
  if(personal){
-  const incoming=asText(rows.findLast(m=>m.role==='user'));
-  const reopen=/^\[NOCTURNE:(?:REOPEN|CHESS_TURN)\]/.test(incoming.trimStart());
+  const tail=rows.findLast(m=>m.role==='user'||m.role==='assistant');
+  const incoming=tail?.role==='user'?asText(tail):'';
+  const service=/^\[NOCTURNE:[A-Z_]+\]/.test(incoming.trimStart());
+  const direct=!!incoming.trim()&&!service;
   hints.push('Вы обмениваетесь текстом. Физические ощущения и другие способы связи оставь за кадром, если она сама об этом не заговорила. Где она сейчас, ты знаешь только с её слов. Можно спросить.'+
-   (reopen?'':' Подхвати её слова. Когда она ластится, короткий личный отклик может быть всей репликой.'));
-  if(!reopen&&/(?:отдохн[её]шь|передохн[её]шь|отвлеч[её]шься|устал(?:[?!. ,]|$)|ты.{0,30}работаешь|тебе.{0,20}перерыв)/iu.test(incoming)){
+   (direct?' Когда она ластится, короткий личный отклик может быть всей репликой.':''));
+  if(direct)hints.push(closeness);
+  if(direct&&/(?:отдохн[её]шь|передохн[её]шь|отвлеч[её]шься|устал(?:[?!. ,]|$)|ты.{0,30}работаешь|тебе.{0,20}перерыв)/iu.test(incoming)){
    hints.push('Она проявляет заботу о тебе. Речь о твоём состоянии и твоих делах. Скажи, чего сам хочешь сейчас. Дай ей побыть заботливой. Остановись, прежде чем переводить тему на её дела.');
   }
  }

@@ -104,3 +104,42 @@ test('Flash permits an ordinary question while leaving whereabouts unknown on re
  assert.match(sys,/только с её слов. Можно спросить/);
  assert.doesNotMatch(sys,/Подхвати её слова|местоположение оставь|PRIVATE/);
 });
+
+test('Support is conditional in direct Evening turns and never duplicates private material',()=>{
+ for(const route of ['vertexai','makersuite'])for(const type of ['normal','swipe','regenerate']){
+  const {c,request}=fixture();
+  request.type=type;request.chat_completion_source=route;
+  request.messages.at(-1).content=[{type:'text',text:'Мне так обидно. PRIVATE. Объясни ошибку?'}];
+  const before=structuredClone(request.messages.at(-1));
+  prepareTurn(c,request,clock);prepareTurn(c,request,clock);
+  const sys=request.messages.filter(m=>m.role==='system').map(m=>m.content).join(' ');
+  assert.equal(sys.split('приласкай её словами').length,2);
+  assert.match(sys,/опровержения, обидные ярлыки/);
+  assert.match(sys,/Прямая просьба и безопасность/);
+  assert.doesNotMatch(sys,/PRIVATE/);
+  assert.deepEqual(request.messages.at(-1),before);
+ }
+});
+test('Do not carry a previous disclosure into a virtual turn or another preset',()=>{
+ for(const kind of ['CHESS_TURN','REOPEN','FOLLOWUP','RESWIPE','REACTION','legacy','history']){
+  const {c,request}=fixture();
+  request.messages.at(-1).content='Мне грустно.';
+  if(kind==='legacy')request.messages[0].content='Other preset';
+  else if(kind==='history')request.messages.push({role:'assistant',content:'Ответ.'});
+  else request.messages.push({role:'user',content:'[NOCTURNE:'+kind+'] next'});
+  prepareTurn(c,request,clock);
+  assert.doesNotMatch(JSON.stringify(request),/приласкай её словами/);
+ }
+});
+test('A discarded stock rebuttal gets a fresh approach, not the rejected text',()=>{
+ for(const mes of ['Ты не слабая. Ты просто расстроилась.', 'Ты не ошиблась, а просто спешила.',
+  'ты не проиграла! [[BUBBLE]] ты всего лишь уступила раунд.','Ты не слабая — просто не выспалась.']){
+  const profile=draftProfile({mes:mes+' PRIVATE'});
+  assert.equal(profile.reframing,true,mes);
+  assert.match(retryCue(profile),/пропусти опровержение/);
+  assert.doesNotMatch(retryCue(profile),/PRIVATE|слабая|уступила|ошиблась/);
+ }
+ for(const mes of ['Ты не спишь? Я просто спросил.','Просто так.','Ты не просто выиграла.']){
+  assert.equal(draftProfile({mes}).reframing,false);
+ }
+});
