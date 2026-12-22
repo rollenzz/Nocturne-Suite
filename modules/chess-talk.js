@@ -1,3 +1,4 @@
+import {threats} from './chess-tactics.js';
 import {position,keyFor,describe,boardContext} from './chess-core.js';
 import {suiteActive,chatIdentity} from './scope.js';
 
@@ -22,6 +23,7 @@ export function momentFor(g,mode='natural',now=Date.now()){
  if(user?.san.endsWith('+'))return 'escape';
  if(bot.promotion||user?.promotion)return 'promotion';
  if(bot.captured==='q'||user?.captured==='q')return 'queen';
+ if(threats(p,bot).some(hit=>hit.fresh&&hit.target==='q'))return 'queenAttack';
  if(g.mode==='learn'&&g.errors.some(e=>e.ply===n-2))return 'turn';
  // In a quiet game leave some space for conversation too.
  if(apart>=12&&elapsed>=90000)return 'aside';
@@ -39,6 +41,7 @@ export function eventPrompt(g,kind){
   check:'Ты дал ей шах. У неё есть защита, партия продолжается.',
   escape:'Она дала тебе шах, ты уже ответил.',
   promotion:'Только что было превращение пешки.',
+  queenAttack:'Ты напал на её ферзя. Он пока на доске. Можно слегка поддеть её без подсказки.',
   queen:'На доске взяли ферзя. Учитывай возможный размен.',
   turn:'У неё был более сильный ход. Если хочется, слегка намекни, на что стоило обратить внимание. Без лекции.',
   aside:'Вы уже какое-то время играете. Можно чуть поддеть её за игру или вернуться к интересной детали вашего разговора.',

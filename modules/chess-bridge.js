@@ -1,3 +1,4 @@
+import {freshBoard,briefReaction,quickHelp} from './chess-tactics.js';
 import {addMoment} from './chess-talk.js';
 import {suiteActive,chatIdentity} from './scope.js';
 import {agree,createGame,boardContext,live,chessTopic,modes,other,side,result,score,keyFor} from './chess-core.js';
@@ -39,6 +40,11 @@ export function userSent(c,m,manual=false){
  if(g?.status==='pending'&&g.invite&&g.by==='bot'&&stamp(c.chat.at(-2))===g.invite&&decide(g,'user',action==='accept',m))return g;
  return null;
 }
+export function chessIntent(c,index,g,visible,review=false){
+ const last=c.chat[index-1],s=last?.is_user?last.mes:'';
+ const fresh=freshBoard(g,stamp(c.chat[index-2]),visible);
+ return {topic:chessTopic(s)||((fresh||review||(visible&&g?.status==='active'))&&quickHelp(s)),reaction:fresh&&!review&&briefReaction(s)};
+}
 export function promptFor(c,data,{review,analysis,activeBoard=false,moment}={}){
  if(!suiteActive(c)||c.mainApi!=='openai'||!['normal','swipe','regenerate'].includes(data?.type)||data.json_schema||!Array.isArray(data.messages))return;
  const rows=data.messages,first=rows.findIndex(r=>r.role!=='system');
@@ -49,7 +55,8 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment}={}){
   const {id,key,ply,kind,done}=moment;
   return {scope:chatIdentity(c),mode:data.type,index,id,allowed:'',snapshot:{id,key,ply,kind,done}};
  }
- const last=c.chat[index-1],s=last?.is_user?last.mes:'',topic=chessTopic(s);
+ const last=c.chat[index-1],s=last?.is_user?last.mes:'';
+ const {topic,reaction}=chessIntent(c,index,g,activeBoard,!!review);
  const incoming=rows.findLast(r=>r.role==='user')?.content;
  const idle=typeof incoming==='string'&&incoming.trimStart().startsWith('[NOCTURNE:REOPEN]');
  const intent=/шахмат|сыграем партию|(?:позови|пригласи).*игр/iu.test(s)&&!live(g)&&!review;
@@ -60,7 +67,7 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment}={}){
   if(g!==game&&live(g))hint+='\nОтдельно есть другая незаконченная партия или приглашение.';
  }else if(g?.status==='active'){
   ply=g.moves.length;
-  hint=boardContext(g,{analysis,topic,book});
+  hint=boardContext(g,{analysis,topic,reaction,book});
   if(!ply)hint+='\nПредложение уже принято, доска открыта. Повторно приглашать не нужно.';
  }else if(g?.status==='pending'){
   if(g.by==='user'&&stamp(last)===g.invite){

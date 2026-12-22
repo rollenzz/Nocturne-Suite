@@ -1,8 +1,8 @@
 import {chatter,makeMoment,voices} from './chess-talk.js';
 import {suiteActive,chatIdentity} from './scope.js';
 import {Engine} from './chess-engine.js';
-import {live,position,keyFor,play,undoPair,markError,other,end,chessTopic} from './chess-core.js';
-import {collection,current,stamp,userSent,decide,promptFor,receive} from './chess-bridge.js';
+import {live,position,keyFor,play,undoPair,markError,other,end} from './chess-core.js';
+import {collection,current,stamp,userSent,decide,chessIntent,promptFor,receive} from './chess-bridge.js';
 import {renderPanel,geometry,squareAt,card,button} from './chess-view.js';
 import {piece} from './chess-art.js';
 
@@ -165,7 +165,7 @@ async function drive(){
   if(!unchanged(g,key,seq))return;
   const move=play(g,'bot',action.best);
   if(!move)throw Error('Ход не прошёл проверку');
-  running='';
+  running='';g.moveAnchor=stamp(ctx().chat.at(-1));
   if(g.status==='done'){finish(g);return;}
   if(v.ply===null&&!v.review)clearBoard();
   store(move);comments.offer(g);
@@ -189,6 +189,7 @@ function commit(uci,dragged=false){
  const g=game(),move=play(g,'user',uci);
  clearBoard();
  if(!move){render();return;}
+ g.moveAnchor=stamp(ctx().chat.at(-1));
  if(g.status==='done'){finish(g);return;}
  comments.clear();store(dragged?null:move);void drive();
 }
@@ -339,7 +340,7 @@ async function prepare(data){
  const g=review?.game||game(),n=review?.ply??g?.moves?.length;
  let analysis=v.analysis;
  const seq=token,scopeAt=scope,request=++generation;
- if(g&&(review||g.status==='active')&&last?.is_user&&chessTopic(last.mes)&&
+ if(g&&(review||g.status==='active')&&last?.is_user&&chessIntent(c,endIndex,g,visible(),!!review).topic&&
   (g.mode!=='serious'||g.status==='done')&&!position(g,n).isGameOver()){
   // Only an explicit chess question can wait for a bounded local analysis.
   analysis=await Promise.race([search(g,n).catch(()=>null),new Promise(resolve=>setTimeout(resolve,1300))]);

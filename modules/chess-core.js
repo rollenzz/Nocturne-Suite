@@ -1,3 +1,4 @@
+import {tactics} from './chess-tactics.js';
 // Canonical game = initial position + legal UCI moves. Chat text has no write access.
 import {Chess} from '../vendor/chess/chess.js';
 
@@ -39,7 +40,7 @@ export function play(game,who,uci,now=Date.now()){
  if(!['user','bot'].includes(who)||(who==='user')!==(pos.turn()===game.player)||pos.isGameOver())return null;
  let move;
  try{move=moveUCI(pos,uci);}catch{return null;}
- game.moves.push(move.lan);
+ game.moves.push(move.lan);game.movedAt=now;delete game.moveAnchor;
  if(pos.isCheckmate())end(game,move.color,'Мат',now);
  else if(pos.isDraw())end(game,null,pos.isStalemate()?'Пат':pos.isThreefoldRepetition()?'Троекратное повторение':
   pos.isInsufficientMaterial()?'Недостаточно материала':'Правило 50 ходов',now);
@@ -49,7 +50,7 @@ export function undoPair(game){
  if(game?.status!=='active'||game.mode==='serious')return false;
  const n=game.moves.length-(position(game).turn()===game.player?2:1);
  if(n<0)return false;
- game.moves.length=n;
+ game.moves.length=n;game.movedAt=-1;delete game.moveAnchor;
  game.errors=game.errors.filter(e=>e.ply<n);
  return true;
 }
@@ -116,9 +117,9 @@ export function chessTopic(s){
  return /шахмат|шах(?:ом|а|у|\b|[?!. ]|$)|рокиров|ферз|пешк|кон[её]м|слоном|ладь[яёй]|(?:мой|твой|какой|этот|последний|лучший) ход|подска(?:ж(?:и|ешь)|зк[ау])(?: ход|[?!. ]*$)|нам[её]к|куда ходить|разбер[её]м ход|как (?:пойти|сыграть)|[a-h][1-8]|под боем|(?:моя|твоя) очередь|зевнул|партии|партия|доске|позици[яию]/iu.test(s||'');
 }
 // Interpolate only validated board data. No player names, calendar entries or chat excerpts.
-export function boardContext(game,{ply=game.moves.length,review=false,analysis,topic=false,book}={}){
+export function boardContext(game,{ply=game.moves.length,review=false,analysis,topic=false,reaction=false,book}={}){
  const pos=position(game,ply),moves=pos.history({verbose:true}),last=moves.at(-1);
- const ended=game.status==='done';
+ const ended=game.status==='done',serious=game.mode==='serious'&&!ended;
  const parts=[
   '[NOCTURNE:BOARD] '+(ended?'Партия завершена. Итог '+result(game)+' · '+game.reason+'.': 'Партия идёт параллельно с перепиской.'),
   'Ты играешь за '+side(other(game.player))+', собеседница за '+side(game.player)+'. Режим «'+modes[game.mode]+'».',
@@ -127,9 +128,10 @@ export function boardContext(game,{ply=game.moves.length,review=false,analysis,t
   last?'Последний ход '+(last.color===game.player?'её':'твой')+' — '+describe(last)+'.':'',
   (!ended||review)&&!pos.isGameOver()?'Ходят '+side(pos.turn())+(pos.inCheck()?', король под шахом.':'.'):'',
   'FEN '+pos.fen(),
-  'Доска меняется только в интерфейсе. Описывай лишь сыгранные ходы. Не объявляй за кого-либо новые ходы. Обычная беседа продолжается свободно. Если она о другом, шахматы оставь за кадром.'
+  (!ended||review)&&last?tactics(pos,last,game.player,{details:topic||review,reaction,serious}):'',
+  'Вы оба видите доску и все ходы. Не проси показать позицию или ход. Варианты обсуждай как возможные, ходы делаются на доске. Обычная беседа продолжается свободно. Если она о другом, шахматы оставь за кадром.'
  ];
- const serious=game.mode==='serious'&&!ended;
+
  if(serious)parts.push('До конца серьёзной партии сохраняй интригу, без подсказок.');
  if((topic||review)&&!serious){
   const line=analysis?.key===keyFor(game,ply)?lineFor(pos,analysis.line):[];
