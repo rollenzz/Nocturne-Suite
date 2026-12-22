@@ -1,5 +1,6 @@
 import {feedback} from './messenger-core.js';
-import {REOPEN_MINUTES} from './time.js';
+import {REOPEN_MINUTES,parseTimestamp} from './time.js';
+import {scheduleState} from './calendar.js';
 import {startInitiative,resumeInitiative,resetInitiatives,delivered,hasInitiative} from './initiative.js';
 import {clean,opening,draftProfile,attachCue} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
@@ -11,18 +12,39 @@ const CONTEXT_RULE='Твоё последнее сообщение уже дос
 export const REQUEST='[NOCTURNE:FOLLOWUP] '+CONTEXT_RULE;
 export const SWIPE_REQUEST='[NOCTURNE:RESWIPE] '+CONTEXT_RULE;
 
+// Choose a conversational opening only for a verified long gap. Give a
+// transition in the shared schedule one chance, without tracking her location.
+function openingMode(ctx,job,now=Date.now()){
+ const {workEnd}=scheduleState(ctx,new Date(now));
+ const before=parseTimestamp(ctx.chat[job.index-1]?.send_date,ctx.timestampToMoment);
+ const d=job.drafts;
+ if(workEnd&&before&&before<workEnd&&workEnd<=now&&now-workEnd<=3*3600000&&
+    job.mode==='normal')return 'afterWork';
+ if(d.game)return 'ordinary';
+ if(d.checkIn)return 'open';
+ // The thread module remains available for an occasional longer exchange.
+ return Math.random()<1/3?'thread':'open';
+}
 function afterPause(job,timing){
  const d=job.drafts;
+ let direction='Что тебе сейчас интересно про неё? Обычный вопрос, пара слов о себе или просто что-то личное могут быть всем сообщением. Выбери сам.';
+ if(job.opening==='afterWork'){
+  direction='За время паузы по её графику закончилась работа. Если уместно, поинтересуйся, как прошёл день, добралась ли она домой или чем занята сейчас. Выбери что-то одно, что тебе действительно любопытно. Учитывай её планы и то, что она уже рассказала.';
+ }else if(job.opening==='ordinary'){
+  direction='Просто напиши ей о том, что сейчас тебе интересно или чего хочется. Можно задать один обычный вопрос. Никаких заданий и условий.';
+ }else if(job.plan){
+  direction='Начни с первого хода, оставь место её ответу. Новости не обязательны.';
+ }
  return [
   '[NOCTURNE:REOPEN] Ты сам пишешь первым. После твоей реплики прошло '+timing.elapsed,
   timing.sinceUser?'После её реплики прошло '+timing.sinceUser:'',
-  'Нового сообщения от неё нет. Отпусти законченный обмен. Молчание ничего не сообщает о ней. Оставь за кадром догадки, проверки и советы вдогонку.',
-  job.plan?'Начни с первого хода, оставь место её ответу. Новости не обязательны.':'Можешь просто окликнуть её, затеять маленькую игру или высказать свою мысль. Начни сразу с самой реплики. Повод и новости не обязательны.',
+  'Нового сообщения от неё нет. Отпусти законченный обмен. Пауза ничего не говорит о её занятиях. Начни сразу с самой реплики.',
+  direction,
   'Не выдумывай происшествие ради начала разговора. Старые события остаются в своём дне.',
   d.story?'Обойдись без историй о находках, подарках и чужих проделках.':'',
   d.echo?'Твоя реакция уже прозвучала. Смени предмет разговора, без оценки ваших отношений.':'',
   d.meta?'Само обращение уже показывает, что ты хочешь поговорить.':'',
-  d.question||d.guess||d.advice?'Попробуй без расспросов и предположений о ней.':'',
+  d.checkIn?'Выбери другую тему, оставь её дорогу и распорядок за кадром.':'',
   d.repeated?'Сверни привычный сюжет до короткого личного обращения.':'',
  ].filter(Boolean).join(' ');
 }
@@ -179,11 +201,10 @@ export function finalizeContinuation(ctx,data,dryRun=false){
   return false;
  }
  if(job.reopen){
-  job.plan=startInitiative(data,ctx.chat,job.index,job.id);
-  if(job.plan){
-   job.pause+=' · Свой замысел';
-   job.request=afterPause(job,job.reopen);
-  }
+  job.opening=openingMode(ctx,job);
+  if(job.opening==='thread')job.plan=startInitiative(data,ctx.chat,job.index,job.id);
+  job.pause+=job.plan?' · Свой замысел':job.opening==='afterWork'?' · После работы':' · Свободное начало';
+  job.request=afterPause(job,job.reopen);
  }
  job.drafts={count:job.drafts.count};
  data.prompt=[...data.prompt,{role:'user',content:job.request}];

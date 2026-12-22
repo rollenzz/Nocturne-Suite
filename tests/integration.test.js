@@ -98,6 +98,7 @@ test('empty send, swipe and regenerate share the delivered turn across midnight 
 });
 
 test('actual event chain carries initiative across an ordinary send without a synthetic reply', async t=>{
+ t.mock.method(Math,'random',()=>0);
  let clock=Date.parse('2026-04-04T10:00:00Z');
  t.mock.method(Date,'now',()=>clock);
  const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
@@ -187,5 +188,44 @@ test('empty send and its alternatives treat a reaction as a response, even acros
   assert.doesNotMatch(JSON.stringify(api.messages),/пока ничего не написала|Нового пользовательского сообщения|REOPEN|rejected|Молчание/);
   assert.equal(api.messages.at(-2).content,'B?');
   emit('end');
+ }
+});
+
+test('only a pause crossing a shared work ending suggests asking, without treating arrival as a fact',async t=>{
+ const now=new Date(2026,1,2,18,40);
+ t.mock.timers.enable({apis:['Date'],now:now.getTime()});
+ t.mock.method(Math,'random',()=>0.8);
+ const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
+ ctx.chatId='test';setChatAllowed(ctx,true);
+ const s=ctx.extensionSettings.nocturne_suite;
+ s.time={enabled:true,characters:['sylus.png']};s.music.enabled=false;
+ const run=async(variant)=>{
+  const work={title:'Работа PRIVATE',days:[1],start:'10:00',end:'16:30',share:true};
+  const profile={routine:true,ended:true};
+  s.calendar={routines:[work],sharing:{'sylus.png':profile}};
+  if(variant==='hidden')profile.ended=false;
+  if(variant==='private')work.share=false;
+  if(variant==='other')work.title='Учёба';
+  if(variant==='busy')s.calendar.routines.push({...work,start:'18:00',end:'20:00'});
+  if(variant==='late')work.end='15:00';
+  const last=variant==='already'?new Date(2026,1,2,17,30):new Date(2026,1,2,14,30);
+  ctx.chat=[{is_user:true,mes:'hi',send_date:+last-100000},{is_user:false,mes:'hey',send_date:+last}];
+  const type=variant==='retry'?'swipe':'normal',history=ctx.chat.slice();
+  if(type==='swipe')ctx.chat.push({is_user:false,mes:'Ты дома? DRAFT',send_date:+now-5000});
+  emit('started',type,{},false);
+  await hook(history.map((m,index)=>({...m,index})),8000,()=>{},type);
+  const data={prompt:[{role:'system',content:'[NOCTURNE:DIALOGUE]\n[NOCTURNE:THREAD]'},{role:'assistant',content:'hey'}]};
+  emit('after',data,false);
+  const api={messages:data.prompt,type,model:'gemini-3.6-flash',chat_completion_source:'vertexai'};
+  emit('request',api);emit('end');
+  const end=api.messages.at(-1).content;
+  assert.match(end,/REOPEN/);
+  assert.doesNotMatch(JSON.stringify(api),/PRIVATE|DRAFT|уже дома|без расспросов/);
+  return end;
+ };
+ assert.match(await run('normal'),/добралась ли она домой/);
+ assert.match(followupDiagnostic(),/После работы/);
+ for(const variant of ['hidden','private','other','busy','late','already','retry']){
+  assert.doesNotMatch(await run(variant),/добралась ли она домой|по её графику закончилась работа/,variant);
  }
 });

@@ -38,6 +38,10 @@ export function draftProfile(row,exchange=[]){
  return {count:drafts.length,openings,repeated,question:some(/\?/),echo,story:some(story),meta:some(meta),
   voice:some(/(?:услышать тебя|слышать тебя|тво(?:й|его|им|й же) голос|в этом интерфейсе)/iu),
   projection:some(/(?:ты (?:сама )?уже (?:закончила|освободилась|дома)|твой рабочий день|когда ты работаешь|собираешься (?:ли ты )?(?:уже )?домой)/iu),
+  // Classify only the last few alternatives. A previous question about one
+  // subject should not block all questions for the remainder of this turn.
+  game:drafts.slice(0,2).some(t=>/(?:сделк[ауи]|условие|проверим|угада|твоя очередь|твой ход|нескромный вопрос|выбери|один из двух)/iu.test(t)),
+  checkIn:drafts.slice(0,3).some(t=>/(?:дома|добралась|доехала|освободилась|на работе|после работы|закончила работу|в пути|по дороге|как день|как прош[её]л)/iu.test(t)),
   latestQuestion:drafts[0]?.includes('?')||false,
   latestGuess:supposition.test(drafts[0]||''),
   guess:some(supposition),

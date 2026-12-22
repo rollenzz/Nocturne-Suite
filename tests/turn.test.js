@@ -95,3 +95,12 @@ test('retry hints catch role reversal and voice repetition without transmitting 
   assert.doesNotMatch(retryCue(d),/PRIVATE/);
  }
 });
+
+test('Flash permits an ordinary question while leaving whereabouts unknown on reopen',()=>{
+ const {c,request}=fixture();
+ request.messages.at(-1).content='[NOCTURNE:REOPEN] test';
+ prepareTurn(c,request,clock);
+ const sys=request.messages[1].content;
+ assert.match(sys,/только с её слов. Можно спросить/);
+ assert.doesNotMatch(sys,/Подхвати её слова|местоположение оставь|PRIVATE/);
+});

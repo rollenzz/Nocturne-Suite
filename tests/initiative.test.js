@@ -8,6 +8,8 @@ const marker='[NOCTURNE:THREAD]';
 const base=Date.parse('2026-03-01T10:00:00Z');
 const msg=(is_user,mes,send_date)=>({is_user,mes,send_date,swipe_id:0});
 function fixture(t){
+ // Select the thread path for the lifecycle tests.
+ t.mock.method(Math,'random',()=>0);
  let now=base;
  t.mock.method(Date,'now',()=>now);
  const ctx={chat:[msg(true,'hi',now-2000000),msg(false,'ok',now-1800000)],
@@ -118,4 +120,26 @@ test('a discarded instruction to rest diverts the retry without disclosing any d
  assert.ok(different.system.includes(idea));
  assert.match(different.system,/распоряжения/);
  assert.doesNotMatch(JSON.stringify(different.api),/PRIVATE/);
+});
+test('a free reopening has no hidden two-step plan and leaves a short reply alone',t=>{
+ const {run,ctx}=fixture(t);
+ Math.random.mock.mockImplementation(()=>0.7);
+ const {system,api}=run({output:'Как день?'});
+ assert.equal(system,marker);
+ assert.match(api.messages.at(-1).content,/Обычный вопрос/);
+ assert.doesNotMatch(JSON.stringify(api),/без расспросов|оставь за кадром.*местоположение|ближайший обмен/);
+ assert.equal(hasInitiative(ctx.chat.at(-1)),false);
+ assert.equal(run({input:'да'}).system,marker);
+});
+test('recent games and ordinary check-ins can be replaced without copying rejected wording',t=>{
+ const {run}=fixture(t);
+ run({output:'Предлагаю сделку. PRIVATE?'});
+ const retry=run({mode:'swipe',output:'Ты дома? PRIVATE'});
+ assert.equal(retry.system,marker);
+ assert.match(retry.api.messages.at(-1).content,/обычный вопрос/);
+ assert.doesNotMatch(JSON.stringify(retry.api),/PRIVATE|без расспросов/);
+ const second=run({mode:'swipe'});
+ assert.equal(second.system,marker);
+ assert.match(second.api.messages.at(-1).content,/другую тему/);
+ assert.doesNotMatch(JSON.stringify(second.api),/PRIVATE|без расспросов/);
 });

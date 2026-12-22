@@ -44,7 +44,9 @@ export function scheduleState(c,now=new Date()){
  const clock=now.toTimeString().slice(0,5);
  const note=finished?'По графику собеседницы рабочее время уже закончилось в '+end+', сейчас '+clock+'.':
   'Сейчас '+clock+'. Последний завершённый интервал по графику собеседницы закончился в '+end+'.';
- return {status,note:note+' Фактическое занятие неизвестно. Не переноси дневные дела на вечер. Если она сообщает, что задержалась, верь её словам. Вопрос о твоей работе касается тебя. Отвечай за себя, без встречной проверки её графика.'};
+ // Only pass a local timestamp to the opener. Never copy a calendar title.
+ const workEnd=finished&&!active.length?Date.parse(finished.end.replace(' ','T')):null;
+ return {status,workEnd,note:note+' Фактическое занятие неизвестно. Не переноси дневные дела на вечер. Если она сообщает, что задержалась, верь её словам. Когда она спрашивает о твоей работе, отвечай про себя.'};
 }
 let root=null, selected=localDate(), month=new Date().getMonth(), year=new Date().getFullYear(), editEvent=null, editPeriod=null, editRoutine=null;
 const $=k=>root.querySelector('[data-ncal="'+k+'"]');
