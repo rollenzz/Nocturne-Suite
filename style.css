@@ -968,3 +968,7 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 #nch .nch-head>.nch-b,#nch .nch-options .nch-b{stroke:#d9c4b8}
 #nch .nch-cell em{right:1px;bottom:1px}
 #nch .nch-cell .nch-man{width:91%}
+#nch .nch-talk{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:9px 0 0;font-size:13px}
+#nch .nch-talk small{font-size:11px}
+#nch .nch-talk select{margin:0;width:auto;max-width:51%;min-height:34px;background:#302328;color:#f6e5e6;border:1px solid #663a45;border-radius:10px;padding:4px 7px;font:inherit;cursor:pointer}
+#nch .nch-list .nch-talk{margin-bottom:10px}

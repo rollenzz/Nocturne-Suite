@@ -40,7 +40,7 @@ export function prepareTurn(c,data,now=new Date()){
  if(note)hints.push(note);
  if(personal){
   const incoming=asText(rows.findLast(m=>m.role==='user'));
-  const reopen=incoming.trimStart().startsWith('[NOCTURNE:REOPEN]');
+  const reopen=/^\[NOCTURNE:(?:REOPEN|CHESS_TURN)\]/.test(incoming.trimStart());
   hints.push('Вы обмениваетесь текстом. Физические ощущения и другие способы связи оставь за кадром, если она сама об этом не заговорила. Где она сейчас, ты знаешь только с её слов. Можно спросить.'+
    (reopen?'':' Подхвати её слова. Когда она ластится, короткий личный отклик может быть всей репликой.'));
   if(!reopen&&/(?:отдохн[её]шь|передохн[её]шь|отвлеч[её]шься|устал(?:[?!. ,]|$)|ты.{0,30}работаешь|тебе.{0,20}перерыв)/iu.test(incoming)){

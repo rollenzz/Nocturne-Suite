@@ -1,3 +1,4 @@
+import {voice,voices} from './chess-talk.js';
 import {piece,icon} from './chess-art.js';
 import {current} from './chess-bridge.js';
 import {live,position,names,side,modes,levels,score,result,describe,lesson,lineFor,other} from './chess-core.js';
@@ -18,6 +19,10 @@ export function card(g,kind){
  const control=kind==='end'?button('review:'+g.id,'Разобрать','nch-primary'):incoming?button('accept','Принять','nch-primary')+button('decline','В другой раз'):button('cancel','Отменить');
  return '<div class="nch-row">'+piece('n','w')+'<div><b>'+esc(title)+'</b><small>'+esc(detail)+'</small></div></div>'+(control?'<div class="nch-row">'+control+'</div>':'');
 }
+function talkControl(b){
+ return '<label class="nch-talk"><span>Сам пишет<small>Один запрос за реплику</small></span><select data-chess-voice aria-label="Реплики во время партии">'+
+  Object.entries(voices).map(([v,label])=>'<option value="'+v+'"'+(voice(b)===v?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+}
 function setup(b,name,g){
  const incoming=g?.status==='pending'&&g.by==='bot',o=incoming?g:b.options;
  return header(incoming?'Приглашение':'Новая партия',tool('history','history','История партий'))+
@@ -26,7 +31,7 @@ function setup(b,name,g){
  options('mode','Режим',modes,o.mode)+'<small class="nch-sub">'+desc[o.mode]+'</small>'+
  (o.mode==='serious'?'':options('level','Сложность',levels,o.level))+
  '<div class="nch-row nch-actions">'+(incoming?button('decline','Отказаться'):'')+button(incoming?'agree':'invite',incoming?'Начать партию':'Отправить приглашение','nch-primary')+'</div>'+
- (incoming?'':'<label class="nch-opt"><input type="checkbox" data-invites '+(b.invitations?'checked':'')+'> Может приглашать меня сам</label>')+'</div>';
+ talkControl(b)+(incoming?'':'<label class="nch-opt"><input type="checkbox" data-invites '+(b.invitations?'checked':'')+'> Может приглашать меня сам</label>')+'</div>';
 }
 function history(b){
  const sc=score(b);
@@ -61,11 +66,11 @@ function board(pos,g,v,black,last,hint){
  }
  return '<div class="nch-grid" data-swipe-ignore="true">'+squares+arrow+'</div>';
 }
-function menu(g,review){
+function menu(g,review,b){
  const active=g.status==='active';
  return header('Партия',tool('back','back','Назад'))+'<div class="nch-inner nch-list">'+
   '<small>'+modes[g.mode]+' · '+(g.mode==='serious'?levels[3]:levels[g.level])+' · Ты за '+side(g.player)+'</small>'+
-  button('flip',icon('flip')+'Перевернуть доску')+
+  talkControl(b)+button('flip',icon('flip')+'Перевернуть доску')+
   (active&&g.mode!=='serious'?button('undo',icon('undo')+'Вернуть мой ход','',g.moves.length<1+(g.player==='b'?1:0)):'')+
   button('history',icon('history')+'История и счёт')+
   (active?button('resign',icon('flag')+'Сдаться','danger'):button('open',review?'К текущей партии':'Новая партия','nch-primary'))+'</div>';
@@ -77,7 +82,7 @@ export function renderPanel(b,v,name){
   if(g?.status==='pending'&&g.by==='user')return header('Приглашение')+'<div class="nch-inner"><p>Приглашение отправлено. Ждём ответа.</p>'+button('cancel','Отменить приглашение')+'</div>';
   return setup(b,name,g);
  }
- if(v.page==='menu')return menu(g,v.review);
+ if(v.page==='menu')return menu(g,v.review,b);
  if(v.page==='resign')return header('Сдаться?',tool('back','back','Назад'))+'<div class="nch-inner"><p>Партия закончится поражением.</p><div class="nch-row">'+button('back','Продолжить')+button('confirm','Сдаться','danger')+'</div></div>';
  const ply=v.ply??g.moves.length,pos=position(g,ply),last=pos.history({verbose:true}).at(-1),black=(g.player==='b')!==v.flip;
  const review=!!v.review||v.ply!=null,ended=g.status==='done',myTurn=pos.turn()===g.player;

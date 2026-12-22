@@ -1,3 +1,4 @@
+import {addMoment} from './chess-talk.js';
 import {suiteActive,chatIdentity} from './scope.js';
 import {agree,createGame,boardContext,live,chessTopic,modes,other,side,result,score,keyFor} from './chess-core.js';
 
@@ -38,12 +39,16 @@ export function userSent(c,m,manual=false){
  if(g?.status==='pending'&&g.invite&&g.by==='bot'&&stamp(c.chat.at(-2))===g.invite&&decide(g,'user',action==='accept',m))return g;
  return null;
 }
-export function promptFor(c,data,{review,analysis,activeBoard=false}={}){
+export function promptFor(c,data,{review,analysis,activeBoard=false,moment}={}){
  if(!suiteActive(c)||c.mainApi!=='openai'||!['normal','swipe','regenerate'].includes(data?.type)||data.json_schema||!Array.isArray(data.messages))return;
  const rows=data.messages,first=rows.findIndex(r=>r.role!=='system');
  if(first<0)return;
  const book=collection(c),g=current(book);
  const index=c.chat.length-(data.type==='swipe'?1:0);
+ if(moment&&g?.id===moment.id&&addMoment(data,moment)){
+  const {id,key,ply,kind,done}=moment;
+  return {scope:chatIdentity(c),mode:data.type,index,id,allowed:'',snapshot:{id,key,ply,kind,done}};
+ }
  const last=c.chat[index-1],s=last?.is_user?last.mes:'',topic=chessTopic(s);
  const incoming=rows.findLast(r=>r.role==='user')?.content;
  const idle=typeof incoming==='string'&&incoming.trimStart().startsWith('[NOCTURNE:REOPEN]');
@@ -97,7 +102,8 @@ export function receive(c,ticket,id,type){
   if(!entry)continue;
   if(ticket.snapshot){
    entry.extra??={};
-   entry.extra.nocturne_position=ticket.snapshot;
+   entry.extra.nocturne_position=ticket.snapshot.kind
+    ?{...ticket.snapshot,delayed:!!g&&ticket.snapshot.key!==keyFor(g)}:ticket.snapshot;
   }else if(entry.extra)delete entry.extra.nocturne_position;
  }
  let event=null,cmd=actions.length===1?actions[0]:null;

@@ -1,3 +1,4 @@
+import {chatter,makeMoment,voices} from './chess-talk.js';
 import {suiteActive,chatIdentity} from './scope.js';
 import {Engine} from './chess-engine.js';
 import {live,position,keyFor,play,undoPair,markError,other,end,chessTopic} from './chess-core.js';
@@ -18,6 +19,16 @@ const viewing=()=>v.review||game();
 const valid=()=>scope&&scope===chatIdentity(ctx())&&suiteActive(ctx());
 const save=()=>ctx().saveSettingsDebounced();
 const warn=msg=>globalThis.toastr?.warning(msg);
+const comments=chatter({getContext:ctx,save,readUI:()=>({
+ hidden:document.hidden,
+ busy:document.body.dataset.generating==='true'||get('chat')?.classList.contains('noc-generating'),
+ review:v.ply!=null||!!v.review||v.page==='resign',
+ draft:!get('send_textarea')||get('send_textarea').value.length>0||!!get('noc-reply-bar')||
+  !!document.querySelector('#chat .edit_textarea,#file_form input[type=file]:valid[required]:not(:disabled)')||
+  !!get('file_form_input')?.files?.length
+})});
+let retryMoment=null;
+export const staleChessComment=()=>comments.stale();
 function clearBoard(){
  v.selected=null;v.promote=null;v.hint=false;v.analysis=null;v.notice='';v.error='';
 }
@@ -98,7 +109,7 @@ function paintCards(){
    const list=events.get(stamp(m))||m?.swipe_info?.map(sw=>events.get(stamp({...sw,is_user:m.is_user}))).find(Boolean)||[];
    const snap=m?.extra?.nocturne_position;
    const source=snap&&valid()&&book()?.games.find(x=>x.id===snap.id&&['active','done'].includes(x.status));
-   const link=source&&Number.isInteger(snap.ply)&&snap.ply>=0&&snap.ply<=source.moves.length&&keyFor(source,snap.ply)===snap.key;
+   const link=source&&(!snap.kind||snap.delayed)&&Number.isInteger(snap.ply)&&snap.ply>=0&&snap.ply<=source.moves.length&&keyFor(source,snap.ply)===snap.key;
    if(!list.length&&!link){existing?.remove();continue;}
    const key=JSON.stringify([list.map(({g,kind})=>[g.id,g.status,g.mode,kind]),link?snap.key:null]);
    if(existing?.dataset.version===key)continue;
@@ -129,7 +140,7 @@ function unchanged(g,key,seq){
  return seq===token&&valid()&&game()===g&&g.status==='active'&&keyFor(g)===key;
 }
 function finish(g){
- g.finish=stamp(ctx().chat.at(-1));stop();v=empty();v.page='board';store();
+ g.finish=stamp(ctx().chat.at(-1));stop();v=empty();v.page='board';store();comments.offer(g);
 }
 async function drive(){
  const g=game();
@@ -157,7 +168,7 @@ async function drive(){
   running='';
   if(g.status==='done'){finish(g);return;}
   if(v.ply===null&&!v.review)clearBoard();
-  store(move);
+  store(move);comments.offer(g);
   if(g.mode==='learn')search(g,n+1).catch(()=>{});
  }catch(e){
   if(unchanged(g,key,seq)){running='';v.error=e.message;render();warn(e.message);}
@@ -179,7 +190,7 @@ function commit(uci,dragged=false){
  clearBoard();
  if(!move){render();return;}
  if(g.status==='done'){finish(g);return;}
- store(dragged?null:move);void drive();
+ comments.clear();store(dragged?null:move);void drive();
 }
 function canMove(){
  const g=game();
@@ -265,7 +276,7 @@ function act(value){
  case 'back':v.page='board';break;
  case 'resign':v.page='resign';break;
  case 'confirm':if(board===g&&g.status==='active'){end(g,other(g.player),'Сдача');finish(g);}return;
- case 'undo':if(undoPair(g)){stop();save();open();}return;
+ case 'undo':if(undoPair(g)){comments.clear();stop();save();open();}return;
  case 'flip':v.flip=!v.flip;break;
  case 'hint':return void hint();
  case 'retry':v.error='';render();if(board===g&&board.status==='active'&&position(g).turn()!==g.player)void drive();else void hint();return;
@@ -289,7 +300,13 @@ function attach(){
   panel.addEventListener('pointermove',moveDrag);
   panel.addEventListener('pointerup',drop);
   panel.addEventListener('pointercancel',cancelDrag);
-  panel.addEventListener('change',e=>{if(e.target.matches('[data-invites]')&&valid()){book().invitations=e.target.checked;save();}});
+  panel.addEventListener('change',e=>{
+   if(!valid())return;
+   if(e.target.matches('[data-invites]')){book().invitations=e.target.checked;save();}
+   if(e.target.matches('[data-chess-voice]')&&Object.hasOwn(voices,e.target.value)){
+    comments.clear();book().voice=e.target.value;save();
+   }
+  });
   launcher=document.createElement('button');launcher.type='button';launcher.id='nch-launch';launcher.setAttribute('aria-label','Шахматы');launcher.innerHTML=piece('n','w');
   launcher.onclick=()=>visible()?hide():open();
  }
@@ -302,7 +319,7 @@ function attach(){
  }
 }
 function refresh(){
- generation++;stop();scope=chatIdentity(ctx());ticket=null;manual=null;attach();hide();
+ comments.reset();retryMoment=null;generation++;stop();scope=chatIdentity(ctx());ticket=null;manual=null;attach();hide();
  if(!launcher)return;
  launcher.hidden=!valid();schedule();
  if(valid()){render();void drive();}
@@ -315,6 +332,8 @@ function update(event){
 }
 async function prepare(data){
  if(!valid()||!['normal','swipe','regenerate'].includes(data?.type)||data.json_schema)return;
+ const moment=comments.prompt()||retryMoment;
+ if(moment){ticket=promptFor(ctx(),data,{moment});return;}
  const c=ctx(),endIndex=c.chat.length-(data.type==='swipe'?1:0);
  const last=c.chat[endIndex-1],review=visible()&&v.page==='board'&&(v.review||v.ply!=null)?{game:viewing(),ply:v.ply}:null;
  const g=review?.game||game(),n=review?.ply??g?.moves?.length;
@@ -346,8 +365,26 @@ export function initChess(on){
  });
  for(const name of ['CHAT_CHANGED','APP_READY','CHARACTER_SELECTED'])on(name,refresh);
  for(const name of ['MESSAGE_SWIPED','MESSAGE_UPDATED','MESSAGE_DELETED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED'])on(name,schedule);
- on('GENERATION_STARTED',(_t,_o,dry)=>{if(!dry){generation++;ticket=null;}});
- on('GENERATION_STOPPED',()=>{generation++;ticket=null;});
+ on('GENERATION_STARTED',(type,opts,dry)=>{
+  if(dry)return;
+  comments.started(type,opts,dry);
+  generation++;ticket=null;retryMoment=null;
+  if(valid()&&(type==='swipe'||type==='regenerate')){
+   const snap=ctx().chat.at(-1)?.extra?.nocturne_position,g=game();
+   if(snap?.kind&&g&&snap.id===g.id&&snap.key===keyFor(g)&&snap.done===(g.status==='done')){
+    retryMoment=makeMoment(g,snap.kind);
+   }
+  }
+ });
+ on('GENERATE_AFTER_DATA',(data,dry)=>{
+  const m=comments.prompt();
+  if(!dry&&m&&Array.isArray(data?.prompt))data.prompt=[...data.prompt,{role:'user',content:m.cue}];
+ });
+ on('GENERATION_ENDED',()=>{comments.ended();retryMoment=null;});
+ on('GENERATION_STOPPED',()=>{comments.ended();comments.clear();retryMoment=null;generation++;ticket=null;});
+ for(const name of ['MESSAGE_SENT','MESSAGE_SWIPED','MESSAGE_DELETED','MAIN_API_CHANGED','CHATCOMPLETION_SOURCE_CHANGED'])on(name,comments.clear);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)comments.clear();});
+ get('send_textarea')?.addEventListener('input',e=>{if(e.target.value)comments.clear();});
  on('MESSAGE_SENT',id=>{
   const c=ctx(),m=c.chat[id];
   const direct=!!manual&&manual.scope===scope&&m?.mes===manual.value;

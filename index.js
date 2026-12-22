@@ -1,4 +1,4 @@
-import {initChess} from './modules/chess.js';
+import {initChess,staleChessComment} from './modules/chess.js';
 import {initMessenger} from './modules/messenger.js';
 import {feedback,prepareMessenger,finishMessenger} from './modules/messenger-core.js';
 import {finishTurn,prepareTurn,cancelTurn} from './modules/turn.js';
@@ -59,6 +59,7 @@ function clearSuite(ctx=context()){cancelTurn();clearTime(ctx);clearCalendar(ctx
 globalThis.nocturneSuiteGenerationInterceptor=async function(chat, _contextSize, _abort, type) {
     const ctx=context(),id=chatIdentity(ctx),rev=scopeRevision();
     const valid=()=>suiteActive(context())&&chatIdentity(context())===id&&scopeRevision()===rev;
+    if(staleChessComment()){_abort(true);return;}
     if(!valid()){clearSuite(ctx);return;}
     let timing=null;
     try { timing=applyTime(ctx,chat,type); }
@@ -68,6 +69,7 @@ globalThis.nocturneSuiteGenerationInterceptor=async function(chat, _contextSize,
     if(!valid()){clearSuite(context());return;}
     try { await applyMusic(ctx,type,chat); } catch(e) {clearMusic(ctx);console.warn('[Nocturne] Music skipped:',e);}
     if(!valid()){clearSuite(context());return;}
+    if(staleChessComment()){_abort(true);return;}
     try { placeCurrentBlocks(context(),type,chat); }
     catch { console.warn('[Nocturne] Keeping default prompt positions.'); }
     try { applyContinuation(ctx,type,chat,timing && active(ctx) ? timing : null,active(ctx)); } catch(e) {clearContinuation(ctx);console.warn('[Nocturne] Follow-up skipped:',e);}
@@ -119,7 +121,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.10.0</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.10.1</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <h4>Gemini Flash</h4>
     <div data-noc="prefix-warning" hidden><span style="display:block;font-size:.95em;line-height:1.45"></span>
     <button type="button" class="menu_button" style="width:100%" >Очистить только &lt;think&gt;</button></div>
@@ -198,6 +200,6 @@ function init(){
     document.addEventListener('input',e=>{if(e.target?.id==='start_reply_with')syncPrefix();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.10.0 loaded');
+    console.info('[Nocturne] Suite 0.10.1 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
