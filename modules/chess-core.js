@@ -1,4 +1,4 @@
-import {tactics,proposal,proposalNote} from './chess-tactics.js';
+import {tactics,focusOf,proposalNote,legalGuide} from './chess-tactics.js';
 // Canonical game = initial position + legal UCI moves. Chat text has no write access.
 import {Chess} from '../vendor/chess/chess.js';
 
@@ -114,10 +114,10 @@ export function notation(pos){
  return pos.history().map((san,i)=>i%2?san:(1+i/2)+'. '+san).join(' ');
 }
 export function chessTopic(s){
- return !!proposal(s)||/шахмат|шах(?:ом|а|у|\b|[?!. ]|$)|рокиров|ферз|пешк|кон[её]м|слоном|ладь[яёй]|(?:мой|твой|какой|этот|последний|лучший) ход|подска(?:ж(?:и|ешь)|зк[ау])(?: ход|[?!. ]*$)|нам[её]к|куда ходить|разбер[её]м ход|как (?:пойти|сыграть)|[a-h][1-8]|под боем|(?:моя|твоя) очередь|зевнул|партии|партия|доске|позици[яию]/iu.test(s||'');
+ return focusOf(s).squares.length>0||/шахмат|шах(?:ом|а|у|\b|[?!. ]|$)|рокиров|ферз|пешк|кон[её]м|слон(?:ом|а|у|е|ы|ов)?(?![а-яё])|ладь[яёй]|(?:мой|твой|какой|этот|последний|лучший) ход|подска(?:ж(?:и|ешь)|зк[ау])(?: ход|[?!. ]*$)|нам[её]к|куда ходить|разбер[её]м ход|как (?:пойти|сыграть)|под боем|(?:моя|твоя) очередь|зевнул|партии|партия|доске|позици[яию]/iu.test(s||'');
 }
 // Interpolate only validated board data. No player names, calendar entries or chat excerpts.
-export function boardContext(game,{ply=game.moves.length,review=false,analysis,topic=false,reaction=false,book,pair}={}){
+export function boardContext(game,{ply=game.moves.length,review=false,analysis,topic=false,reaction=false,book,pair,focus}={}){
  const pos=position(game,ply),moves=pos.history({verbose:true}),last=moves.at(-1);
  const ended=game.status==='done',serious=game.mode==='serious'&&!ended;
  const parts=[
@@ -136,10 +136,9 @@ export function boardContext(game,{ply=game.moves.length,review=false,analysis,t
  if((topic||review)&&!serious){
   const line=analysis?.key===keyFor(game,ply)?lineFor(pos,analysis.line):[];
   parts.push(proposalNote(pos,pair));
-  parts.push('Легальные ходы в этой позиции — '+pos.moves().join(' ')+'.');
   if(line.length){
    parts.push('Проверенный вариант для разбора, ещё НЕ сыгран — '+line.map(m=>m.san).join(' ')+'. '+lesson(pos,analysis.line));
-   parts.push('Если она просит прямой совет, опирайся на первый ход варианта ('+line[0].san+'). Коротко объясни смысл своими словами. Легальность остальных ходов не делает их хорошими советами. Не рекомендуй отдавать фигуру ради эффектного шаха.');
+   parts.push('Если она просит выбрать ход за неё, опирайся на первый ход варианта ('+line[0].san+'). В вопросе о конкретной фигуре отличай её возможности от общего совета. Легальность остальных ходов не делает их хорошими советами. Не рекомендуй отдавать фигуру ради эффектного шаха.');
   }
   parts.push('Если она просит намёк, дай одну короткую зацепку. Объясняй как партнёр. Прямой ответ давай по просьбе. Если нет анализа, не заявляй, что ход лучший.');
   const error=game.errors.find(e=>e.ply===ply||(!review&&ply-e.ply<=2&&ply>e.ply));
@@ -150,6 +149,7 @@ export function boardContext(game,{ply=game.moves.length,review=false,analysis,t
    const frequent=[...counts].filter(([,n])=>n>1).sort((a,b)=>b[1]-a[1])[0];
    if(frequent)parts.push('В ваших разборах повторялось — '+frequent[0]+'.');
   }
+  parts.push(legalGuide(pos,focus));
  }
  return parts.filter(Boolean).join('\n');
 }

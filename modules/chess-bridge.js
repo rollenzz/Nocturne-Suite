@@ -1,4 +1,4 @@
-import {freshBoard,briefReaction,quickHelp,proposal} from './chess-tactics.js';
+import {freshBoard,briefReaction,quickHelp,proposal,focusOf} from './chess-tactics.js';
 import {addMoment} from './chess-talk.js';
 import {suiteActive,chatIdentity} from './scope.js';
 import {agree,createGame,boardContext,live,chessTopic,modes,other,side,result,score,keyFor} from './chess-core.js';
@@ -51,7 +51,7 @@ function voiceNote(c,index,mode){
  if(prior.some(m=>/кот[её]нок/iu.test(m.mes)))notes.push('Можно обойтись без повторного обращения.');
  if(prior.some(m=>/сда[её]шься|спасать|спасай|разрешить переходить|ты наконец|неужели/iu.test(m.mes)))notes.push('Оставь прежнюю поддёвку в прошлом. Можно удивиться, признать её удачный ход или просто отозваться без вопроса.');
  if(mode==='swipe'||mode==='regenerate'){
-  notes.push('Выбери другую интонацию и мысль. Факты на доске сохраняются.');
+  notes.push('Можешь сменить интонацию. Если у фигуры один ход, он остаётся тем же.');
   // Only pattern flags, never rejected text, enter the prompt.
   const drafts=mode==='swipe'?c.chat[index]?.swipes||[]:[];
   if(drafts.some(t=>/неужели|сда[её]шься|наконец|переходить/iu.test(t)))notes.push('Ответь прямо, без риторического вопроса, снисхождения и предложений сдаться или переиграть.');
@@ -68,24 +68,25 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment,trigg
  const note=voiceNote(c,index,data.type);
  const source=['swipe','regenerate'].includes(data.type)?data.type:moment?'chess_auto':
   trigger==='external_auto'?'external_auto':c.chat[index-1]?.is_user?'reply':trigger==='empty'?'empty':'continuation';
- const trace=(game,ply,kind)=>({id:game.id,ply,source,kind,version:'0.11.0'});
+ const trace=(game,ply,kind)=>({id:game.id,ply,source,kind,version:'0.11.1'});
  if(moment&&g?.id===moment.id&&addMoment(data,{...moment,context:[moment.context,note].filter(Boolean).join('\n')})){
   const {id,key,ply,kind,done}=moment;
   return {scope:chatIdentity(c),mode:data.type,index,id,allowed:'',trace:trace(g,moment.ply,moment.kind),snapshot:{id,key,ply,kind,done}};
  }
  const last=c.chat[index-1],s=last?.is_user?last.mes:'';
  const {topic,reaction}=chessIntent(c,index,g,activeBoard,!!review);
+ const question=topic?{focus:focusOf(s),pair:proposal(s)}:{};
  const incoming=rows.findLast(r=>r.role==='user')?.content;
  const idle=typeof incoming==='string'&&incoming.trimStart().startsWith('[NOCTURNE:REOPEN]');
  const intent=/шахмат|сыграем партию|(?:позови|пригласи).*игр/iu.test(s)&&!live(g)&&!review;
  let hint='',allowed='',game=g,ply;
  if(review&&(review.game.status==='done'||review.game===g)){
   game=review.game;ply=review.ply;
-  hint=boardContext(game,{ply,review:true,analysis,topic,book,pair:proposal(s)});
+  hint=boardContext(game,{ply,review:true,analysis,topic,book,...question});
   if(g!==game&&live(g))hint+='\nОтдельно есть другая незаконченная партия или приглашение.';
  }else if(g?.status==='active'){
   ply=g.moves.length;
-  hint=boardContext(g,{analysis,topic,reaction,book,pair:proposal(s)});
+  hint=boardContext(g,{analysis,topic,reaction,book,...question});
   if(!ply)hint+='\nПредложение уже принято, доска открыта. Повторно приглашать не нужно.';
  }else if(g?.status==='pending'){
   ply=0;
@@ -101,7 +102,7 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment,trigg
    ply=g.moves.length;
    const sc=score(book);
    hint='[NOCTURNE:CHESS] Партия окончена. '+result(g)+' · '+g.reason+'. Ты играл за '+side(other(g.player))+'. Победы у неё и у тебя — '+sc.won+' и '+sc.lost+', ничьих '+sc.draw+'. Не продолжай ходы. Если она о другом, просто поддержи разговор.';
-   if(topic&&!intent){ply=g.moves.length;hint+='\n'+boardContext(g,{topic,book});}
+   if(topic&&!intent){ply=g.moves.length;hint+='\n'+boardContext(g,{topic,book,...question});}
   }else if(fresh&&g.status!=='done')hint='[NOCTURNE:CHESS] Приглашение закрыто. Игра не началась. Не настаивай.';
   const opportunity=idle||/скучно|чем (?:займ[её]мся|заняться)|во что (?:сыграем|поиграем)/iu.test(s);
   if(book?.invitations!==false&&(intent||opportunity&&!fresh&&!justEnded&&(!g||Date.now()-(g.ended||g.decided||g.created)>86400000)&&Math.random()<0.12)){

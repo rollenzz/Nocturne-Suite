@@ -935,6 +935,7 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 #chat .nch-card .nch-tag svg{width:20px;flex-shrink:0}
 #chat .nch-card .nch-tag button{margin-left:auto;min-height:29px;padding:2px 8px}
 #chat .nch-card.nch-compact{background:none;border:0;padding:0;min-width:0}
+#chat .nch-card .nch-fact{align-self:flex-start;border-left:2px solid #cb8789;padding:2px 9px;color:#edc9c9;line-height:1.45;overflow-wrap:anywhere}
 #chat .nch-card button.nch-jump{font-size:12px;color:#edc9c9;min-height:32px}
 #nch .nch-head>.nch-b,#nch .nch-options .nch-b{stroke:#d9c4b8}
 #nch .nch-cell em{right:1px;bottom:1px}

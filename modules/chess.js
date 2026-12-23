@@ -1,3 +1,4 @@
+import {adviceNote} from './chess-tactics.js';
 import {chatter,makeMoment,voices} from './chess-talk.js';
 import {suiteActive,chatIdentity} from './scope.js';
 import {Engine} from './chess-engine.js';
@@ -100,6 +101,7 @@ function hide(){
  pin(()=>{panel.hidden=true;v=empty();syncBar();resize();});
  cancelDrag();
 }
+const shownAdvice=new WeakMap();
 function paintCards(){
  raf=0;
  const chat=get('chat');if(!chat)return;
@@ -124,14 +126,23 @@ function paintCards(){
    const source=snap&&valid()&&book()?.games.find(x=>x.id===snap.id&&['active','done'].includes(x.status));
    const link=source&&(!snap.kind||snap.delayed)&&Number.isInteger(snap.ply)&&snap.ply>=0&&snap.ply<=source.moves.length&&keyFor(source,snap.ply)===snap.key;
    if(!list.length&&!link){existing?.remove();continue;}
-   const key=JSON.stringify([list.map(({g,kind})=>[g.id,g.status,g.mode,kind]),link?snap.key:null]);
-   if(existing?.dataset.version===key)continue;
+   const verify=link&&!snap.kind&&source.mode!=='serious';
+   const key=JSON.stringify([list.map(({g,kind})=>[g.id,g.status,g.mode,kind]),link?snap.key:null,!!verify]);
+   if(existing?.dataset.version===key&&(!verify||shownAdvice.get(existing)===m.mes))continue;
    const el=document.createElement('div');el.className='nch-card';el.dataset.version=key;
    el.innerHTML=list.map(({g,kind})=>card(g,kind)).join('');
    if(link){
-    const ply=snap.ply,move=ply?position(source,ply).history().at(-1):'';
+    const ply=snap.ply,pos=position(source,ply),move=ply?pos.history().at(-1):'';
     const title=ply?'К позиции после '+Math.ceil(ply/2)+(ply%2?'. ':'… ')+move:'К начальной позиции';
     el.innerHTML+=button('jump:'+source.id+':'+ply,title,'nch-jump');
+    if(verify){
+     shownAdvice.set(el,m.mes);
+     const note=adviceNote(pos,m.mes);
+     if(note){
+      const label=document.createElement('small');label.className='nch-fact';
+      label.textContent=note;el.append(label);
+     }
+    }
     if(!list.length)el.classList.add('nch-compact');
    }
    if(existing)existing.replaceWith(el);else block.append(el);
