@@ -2,7 +2,7 @@ import {applyMood} from './modules/mood.js';
 import {initChess,staleChessComment} from './modules/chess.js';
 import {initMessenger} from './modules/messenger.js';
 import {feedback,prepareMessenger,finishMessenger} from './modules/messenger-core.js';
-import {finishTurn,prepareTurn,trackDayTags,cancelTurn} from './modules/turn.js';
+import {finishTurn,prepareTurn,trackDayTags,cancelTurn,trackContext,contextLine,release} from './modules/turn.js';
 import {protectFlash,showPrefix} from './modules/flash-prefix.js';
 import {placeCurrentBlocks} from './modules/gemini.js';
 import {suiteActive,chatIdentity,scopeRevision,filterMemoryLore} from './modules/scope.js';
@@ -72,6 +72,9 @@ function refreshPanel() {
     showPrefix(c,el);
     el.querySelector('[data-noc="status"]').textContent=on?'Время устройства · '+localParts(+now).offset:'Включи Nocturne в личном чате с Chat Completion.';
     el.querySelector('[data-noc="days"]').hidden=!on;
+    const receipt=el.querySelector('[data-noc="receipt"]');
+    const line=on?contextLine(c):'';
+    receipt.textContent=on?'Nocturne '+release+(line?' · '+line:''):'';
     if(!on)return;
     for(const n of [0,1,2]){
         const d=new Date(now);d.setDate(d.getDate()-n);
@@ -84,7 +87,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.13.1</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.13.2</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <div data-noc="prefix-warning" hidden><span style="display:block;font-size:.95em;line-height:1.45"></span>
     <button type="button" class="menu_button" style="width:100%" >Очистить только &lt;think&gt;</button></div>
     <h3>Время переписки</h3><small data-noc="status"></small>
@@ -92,7 +95,7 @@ function mount() {
       <div>Сегодня <b data-day="0"></b></div>
       <div>Вчера <b data-day="1"></b></div>
       <div>Позавчера <b data-day="2"></b></div>
-    </div><small data-noc="schedule"></small>
+    </div><small data-noc="schedule"></small><small data-noc="receipt" style="display:block;margin-top:.35rem"></small>
     <h3>Пустая отправка</h3><p>До ${REOPEN_MINUTES} минут собеседник может дописать мысль. После паузы он может начать новую тему. Если разговор ещё волнует его, настроение сохранится.</p>
     <small>Реакция на сообщение тоже считается откликом.</small></div></div></div>`;
     parent.append(el);
@@ -116,8 +119,10 @@ function init(){
             prepareMessenger(context(),data);
             showPrefix(context(),document.getElementById(PANEL));
             if(active(context()))trackDayTags(attachDays(context(),data));
-            applyMood(context(),data);
-        }catch{console.warn('[Nocturne] Chat context skipped');}
+            const report={};
+            applyMood(context(),data,Date.now(),report);
+            trackContext(context(),report);
+        }catch{trackContext(context(),null);console.warn('[Nocturne] Chat context skipped');}
     });
     on('MESSAGE_RECEIVED',(i,type)=>{
         try{finishTurn(context(),i,type);}catch{console.warn('[Nocturne] Reply format check skipped.');}
@@ -129,6 +134,7 @@ function init(){
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'ended');});
     on('GENERATION_STOPPED',()=>{cancelTurn();clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'stopped');});
     for(const event of ['CHAT_CHANGED','MAIN_API_CHANGED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,()=>{clearSuite();refreshPanel();});
+    for(const event of ['MESSAGE_SWIPED','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_SENT'])on(event,()=>refreshPanel());
     on('APP_READY',()=>{mount();refreshPanel();});
     const syncPrefix=()=>showPrefix(context(),document.getElementById(PANEL));
     on('CONNECTION_PROFILE_LOADED',syncPrefix);
@@ -137,6 +143,6 @@ function init(){
     document.addEventListener('input',e=>{if(e.target?.id==='start_reply_with')syncPrefix();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.13.1 loaded');
+    console.info('[Nocturne] Suite 0.13.2 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

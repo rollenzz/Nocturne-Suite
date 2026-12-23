@@ -87,3 +87,46 @@ test('Ordinary swipe and regeneration use only the delivered history for the end
   clearContinuation(c);
  }
 });
+
+test('An older image and pressure are historical, even with multi-part text and interleaved service rows',()=>{
+ const {c,data}=fixture();
+ c.chat[0].extra={media:[{type:'image',url:'PRIVATE'}]};
+ const pressure='Терпение на исходе. Ответь мне.';
+ c.chat[3].mes=pressure;
+ data.messages[4].content=pressure;
+ data.messages[1].content=[{type:'text',text:c.chat[0].mes},{type:'image_url',image_url:{url:'PRIVATE'}}];
+ data.messages[2].content=[{type:'text',text:'Возьми с собой'},{type:'text',text:' зелёный шарф и куртку.'}];
+ data.messages.splice(3,0,{role:'system',content:'Service one'});
+ data.messages.push({role:'system',content:'Service two'});
+ const report={};
+ prepareMessenger(c,data);attachDays(c,data,at(82));
+ const original=data.messages,copy=structuredClone(original),stored=structuredClone(c.chat);
+ assert.ok(applyMood(c,data,at(82),report));
+ assert.deepEqual(report,{state:'focused',folded:3,photo:true});
+ const request=JSON.stringify(data.messages);
+ assert.doesNotMatch(request,/PRIVATE|терпение на исходе|куртку/);
+ assert.match(request,/тон стал резче/);
+ assert.match(request,/Мне грустно/);
+ assert.match(request,/Service one/);assert.match(request,/Service two/);
+ assert.equal(data.messages.at(-2),original.at(-2));
+ assert.deepEqual(c.chat,stored);assert.deepEqual(original,copy);
+});
+test('Do not lose requested, unrelated, unsigned-but-ambiguous or recent attachments',()=>{
+ for(const mode of ['reference','short','unmatched','signed','multi','new','risk']){
+  const {c,data}=fixture();
+  const image={type:'image_url',image_url:{url:'PRIVATE'}};
+  c.chat[0].extra={media:[{type:'image'}]};
+  const first=data.messages[1];
+  first.content=[{type:'text',text:c.chat[0].mes},image];
+  if(mode==='reference')data.messages.at(-1).content=c.chat.at(-1).mes='Мне тебя не хватает. Взгляни на снимок.';
+  if(mode==='short')c.chat.at(-1).send_date=at(21);
+  if(mode==='unmatched')first.content[0].text='Different';
+  if(mode==='signed')first.signature='signed';
+  if(mode==='multi')first.content.push(image);
+  if(mode==='new')c.chat.at(-1).extra={media:[{type:'image'}]};
+  if(mode==='risk')first.content[0].text=c.chat[0].mes='Я в опасности.';
+  applyMood(c,data,at(100));
+  assert.ok(data.messages.includes(first),mode);
+  assert.match(JSON.stringify(data),/PRIVATE/);
+ }
+});

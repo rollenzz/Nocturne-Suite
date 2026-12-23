@@ -141,58 +141,96 @@ export function moodFollowup(c,end,mode,timing){
 // Flash's alternating-role conversion can fuse several separately delivered
 // check-ins into one long assistant message immediately before the reply.
 // In a verified reconnection, represent older outreach as delivery events
-// in THIS request only. Keep the last exchange, links, roles and date tags.
+// in THIS request only. Keep user text, links, roles and date tags.
 const asksForDetail=/[?«»"“”]|(?:^|[^а-я])(?:почему|зачем|когда|где|как |что |помоги|повтори|напомни|ты (?:сказал|писал|говорил|спрашивал)|объясни|посоветуй|расскажи|покажи|можешь ли|пожалуйста|надо ли|совет|прошу|ты просил)/iu;
 const tokenSet=t=>new Set(t.toLowerCase().replace(/ё/g,'е').match(/[а-яa-z0-9]{4,}/gu)?.filter(w=>!/^(?:чтобы|если|когда|меня|тебя|тебе|себя|хочу|хотела|просто|очень|можешь|сейчас|пока|тоже|только|снова|даже|здесь|рядом)$/u.test(w)).map(w=>w.slice(0,4)));
-function focusHistory(c,data,end,frame,at){
- if(!['vertexai','makersuite'].includes(data.chat_completion_source)||!/gemini[^\s/]*flash/i.test(data.model)||
-    frame.span<30*minute||frame.waiting<10*minute||frame.count<3||frame.count>8||frame.reacted)return;
- const incoming=c.chat[end-1],raw=clean(incoming.mes);
- if(!raw||raw.length>180||asksForDetail.test(raw)||info(incoming)?.reply||incoming.extra?.media?.length||incoming.extra?.file)return;
- const rows=data.messages.slice();
- const last=rows.findLastIndex(r=>r.role==='user');
- if(last<frame.count||last!==rows.length-1)return;
- const parent=end-frame.count-2;
- if(parent<0||!c.chat[parent]?.is_user||c.chat[parent].is_system||danger.test(plain(c.chat[parent])))return;
- const fresh=tokenSet(raw);
- const pending=[];
- for(let n=0;n<frame.count;n++){
-  const m=c.chat[parent+1+n],j=last-frame.count+n,r=rows[j];
-  if(!m||m.is_system||m.is_user!==false||m.extra?.nocturne_chess_turn||m.extra?.media?.length||
-    r.role!=='assistant'||r.name?.startsWith('example_')||r.tool_calls||r.function_call||r.signature)return;
-  const text=typeof r.content==='string'?r.content:
-   Array.isArray(r.content)&&r.content.length===1&&r.content[0]?.type==='text'&&!r.content[0].signature?r.content[0].text:null;
-  if(!text)return;
-  const prefix=text.match(/^(?:\[(?:d|m)\d+\]\s+)*/u)[0];
-  const body=clean(text.slice(prefix.length));
-  if(!body||danger.test(plain(m)))return;
-  const stored=clean(m.mes);
-  if(!stored||body!==stored&&(!m.name||body!==clean(m.name)+': '+stored))return;
-  const stamp=parseTimestamp(m.send_date,c.timestampToMoment);
-  if(n===frame.count-1||stamp===null||at-stamp<30*minute||body.length<24)continue;
-  const check=!!bid(plain(m));
-  // Once the first check-in has been sent, a new substantive message may
-  // have started a different subject. Preserve it even during a long wait.
-  if(!check&&stamp>=at-frame.waiting)continue;
-  // Do not suppress a reference she is explicitly picking up.
-  if(Array.from(tokenSet(body)).some(w=>fresh.has(w)))return;
-  pending.push({j,r,prefix,check});
- }
- for(const {j,r,prefix,check} of pending){
-  const text=prefix+(check?'[Ранее отправлено · попытка связаться]':'[Ранее отправлено · подробности свёрнуты]');
-  rows[j]={...r,content:typeof r.content==='string'?text:[{...r.content[0],text}]};
- }
- if(pending.length)data.messages=rows;
+const photoReference=/(?:фото|сним[ок]|картинк|изображени|скрин|кадр|выгляжу|разгляди|посмотри|видишь|внешност)/iu;
+const marks=/^(?:\[(?:d|m)\d+\]\s+)*/u;
+function sameText(m,body){
+ const stored=clean(m.mes);
+ return stored&&(body===stored||m.name&&body===clean(m.name)+': '+stored);
+}
+function protectedRow(r){
+ return !r||r.name?.startsWith('example_')||r.tool_calls?.length||r.function_call||r.signature||
+  (Array.isArray(r.content)&&r.content.some(p=>!p||p.signature||p.thoughtSignature));
+}
+function changeText(r,text){
+ return {...r,content:typeof r.content==='string'?text:[{type:'text',text}]};
 }
 
+// Only consider a single earlier photo with an exact caption match. Never
+// alter the original upload, today's incoming turn, a quoted photo or a file.
+function archivePhoto(m,row){
+ if(protectedRow(row)||row.role!=='user'||!Array.isArray(row.content)||
+    m.extra?.media?.length!==1||m.extra.media[0]?.type!=='image'||
+    row.content.some(p=>!['text','image_url'].includes(p.type))||
+    row.content.filter(p=>p.type==='image_url').length!==1||
+    !sameText(m,textOf(row).replace(marks,'')))return null;
+ const content=row.content.filter(p=>p.type==='text');
+ return {...row,content};
+}
+
+function focusHistory(c,data,end,frame,at,report){
+ if(!['vertexai','makersuite'].includes(data.chat_completion_source)||!/gemini[^\s/]*flash/i.test(data.model)){
+  report.state='route';return;
+ }
+ report.state='kept';
+ if(frame.span<30*minute||frame.waiting<10*minute||frame.count<3||frame.count>8||frame.reacted)return;
+ const incoming=c.chat[end-1],raw=clean(incoming.mes);
+ if(!raw||raw.length>180||asksForDetail.test(raw)||photoReference.test(raw)||info(incoming)?.reply||
+    incoming.extra?.media?.length||incoming.extra?.file||incoming.extra?.files?.length)return;
+ const rows=data.messages.slice();
+ const last=rows.findLastIndex(r=>r.role==='user');
+ const parent=end-frame.count-2;
+ report.state='layout';
+ if(last<frame.count||parent<0||!c.chat[parent]?.is_user||c.chat[parent].is_system)return;
+ if(danger.test(plain(c.chat[parent]))){report.state='kept';return;}
+ const fresh=tokenSet(raw);
+ const pending=[];
+ let cursor=last;
+ for(let n=frame.count-1;n>=0;n--){
+  // A date or service block can sit between the messages or after the turn.
+  while(cursor>0&&rows[cursor-1].role==='system')cursor--;
+  const m=c.chat[parent+1+n],j=--cursor,r=rows[j];
+  if(!m||m.is_system||m.is_user!==false||m.extra?.nocturne_chess_turn||m.extra?.media?.length||
+    protectedRow(r)||r.role!=='assistant'||
+    Array.isArray(r.content)&&r.content.some(p=>p.type!=='text'))return;
+  const text=textOf(r),prefix=text.match(marks)[0],body=text.slice(prefix.length);
+  if(!body||!sameText(m,body))return;
+  if(danger.test(plain(m))){report.state='kept';return;}
+  const stamp=parseTimestamp(m.send_date,c.timestampToMoment);
+  if(stamp===null)return;
+  // Only summarize a final burst of pressure in an established check-in.
+  // Explicit questions and quotes were excluded before matching this run.
+  const pressure=n===frame.count-1&&frame.bids>=2&&frame.explicit&&temper.test(plain(m));
+  const check=!!bid(plain(m));
+  if(!pressure&&(n===frame.count-1||at-stamp<30*minute||body.length<24||
+     (!check&&stamp>=at-frame.waiting)))continue;
+  if(!pressure&&Array.from(tokenSet(body)).some(w=>fresh.has(w))){report.state='kept';return;}
+  const note=pressure?'[Ранее отправлено · после нескольких попыток связаться тон стал резче]':
+   check?'[Ранее отправлено · попытка связаться]':'[Ранее отправлено · подробности свёрнуты]';
+  pending.push({j,r:changeText(r,prefix+note)});
+ }
+ if(!pending.length){report.state='kept';return;}
+ for(const item of pending)rows[item.j]=item.r;
+ while(cursor>0&&rows[cursor-1].role==='system')cursor--;
+ const photo=archivePhoto(c.chat[parent],rows[cursor-1]);
+ if(photo)rows[cursor-1]=photo;
+ data.messages=rows;
+ report.state='focused';
+ report.folded=pending.length;
+ report.photo=!!photo;
+}
 // A direct reply only. A matching last message prevents auxiliary prompts,
 // chess commentary, service turns or another preset from picking up the cue.
-export function applyMood(c,data,now=Date.now()){
+export function applyMood(c,data,now=Date.now(),report={}){
  if(c.mainApi!=='openai'||!Array.isArray(c.chat)||!suiteActive(c)||!['normal','swipe','regenerate'].includes(data?.type)||
-    data.json_schema||!dialogueHead(data.messages))return false;
+    data.json_schema)return false;
+ if(!dialogueHead(data.messages)){report.state='preset';return false;}
  const end=c.chat.length-(data.type==='swipe'?1:0),last=c.chat[end-1];
  const tail=data.messages.findLast(r=>r.role==='user'||r.role==='assistant');
  if(!last?.is_user||last.is_system||tail?.role!=='user')return false;
+ report.state='input';
  const body=clean(last.mes),incoming=textOf(tail);
  if(!body||/^\[NOCTURNE:/.test(incoming)||(incoming!==body&&!incoming.endsWith(': '+body)))return false;
  const frame=episode(c,end,now);
@@ -201,6 +239,7 @@ export function applyMood(c,data,now=Date.now()){
  const prior=moodAt(c,end-1,anchor),current=moodAt(c,end,anchor);
  const cue=appraisal(c,end,frame,prior,current,voice);
  if(!addCue(data,cue+'\n'+guard))return false;
- if(contactChange(frame,plain(last),prior,current).reunion)focusHistory(c,data,end,frame,anchor);
+ report.state='ordinary';
+ if(contactChange(frame,plain(last),prior,current).reunion)focusHistory(c,data,end,frame,anchor,report);
  return true;
 }

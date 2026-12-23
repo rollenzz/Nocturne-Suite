@@ -143,3 +143,28 @@ test('A discarded stock rebuttal gets a fresh approach, not the rejected text',(
   assert.equal(draftProfile({mes}).reframing,false);
  }
 });
+
+test('A receipt contains formatting counters only and follows the selected variant',async()=>{
+ const {contextLine,trackContext,release}=await import('../modules/turn.js');
+ const {c,request}=fixture();
+ const user={is_user:true,mes:'PRIVATE'};
+ c.chat.push(user);
+ request.type='normal';
+ prepareTurn(c,request,clock);
+ trackContext(c,{state:'focused',photo:true,folded:3,raw:'PRIVATE'});
+ const m={is_user:false,mes:'Reply',swipe_id:0,swipe_info:[{}]};
+ c.chat.push(m);
+ finishTurn(c,1,'normal');
+ assert.deepEqual(m.extra.nocturne_context,{version:release,slot:0,state:'focused',photo:true,folded:3});
+ assert.match(contextLine(c),/свёрнуто 3 · без старого фото/);
+ request.type='swipe';
+ prepareTurn(c,request,clock);
+ trackContext(c,{state:'kept'});
+ m.swipe_id=1;m.swipe_info.push({});
+ finishTurn(c,1,'swipe');
+ assert.match(contextLine(c),/Вариант 2 · полный контекст/);
+ m.swipe_id=0;
+ assert.match(contextLine(c),/Вариант 1 · после ожидания/);
+ m.swipe_id=2;
+ assert.equal(contextLine(c),'');
+});

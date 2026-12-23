@@ -31,6 +31,42 @@ const closeness='Когда ей больно или она себя ругае�
  'Если видишь её старания, ласково похвали за что-то конкретное, что она уже сделала. Ласковое обращение может родиться из её рассказа. '+
  'На этом можно остановиться без расспросов и урока. Прямая просьба и безопасность всегда важнее стиля.';
 let pending=null;
+// A receipt describes client-side formatting only. It never contains prompt
+// text, message excerpts, mood labels, model output or attachment identifiers.
+export const release='0.13.2';
+const states={
+ ordinary:'обычный ответ',
+ focused:'после ожидания',
+ input:'текст в запросе изменён',
+ preset:'блок диалога не найден',
+ layout:'история не совпала',
+ kept:'полный контекст',
+ skipped:'обработка пропущена'
+};
+export function trackContext(c,report){
+ if(!pending||pending.id!==chatIdentity(c)||pending.rev!==scopeRevision())return;
+ const prev=c.chat[pending.index-1];
+ if(!prev?.is_user||prev.is_system)return;
+ const state=Object.hasOwn(states,report?.state)?report.state:'skipped';
+ pending.receipt={version:release,state};
+ if(state==='focused'){
+  pending.receipt.folded=Math.max(0,Math.min(8,Number(report.folded)||0));
+  pending.receipt.photo=report.photo===true;
+ }
+}
+export function contextLine(c){
+ const m=c.chat?.at(-1);
+ if(!m||m.is_user||m.is_system)return '';
+ const slot=m.swipe_id??0;
+ const t=m.swipe_info?.[slot]?.extra?.nocturne_context??m.extra?.nocturne_context;
+ if(!t||t.slot!==slot||t.version!==release||!Object.hasOwn(states,t.state))return '';
+ const parts=['Вариант '+(slot+1),states[t.state]];
+ if(t.state==='focused'){
+  parts.push('свёрнуто '+t.folded);
+  if(t.photo)parts.push('без старого фото');
+ }
+ return parts.join(' · ');
+}
 export function trackDayTags(count){if(pending)pending.days=count||0;}
 export function cancelTurn(){pending=null;}
 export function prepareTurn(c,data,now=new Date()){
@@ -73,6 +109,14 @@ export function finishTurn(c,id,type){
  if(type!==p.mode&&!(p.mode==='regenerate'&&type==='normal'))return false;
  const m=c.chat[id];
  if(m?.is_user!==false||m.is_system)return false;
+ const slot=m.swipe_id??0;
+ for(const entry of [m,m.swipe_info?.[slot]]){
+  if(!entry)continue;
+  if(p.receipt){
+   entry.extra??={};
+   entry.extra.nocturne_context={...p.receipt,slot};
+  }else if(entry.extra)delete entry.extra.nocturne_context;
+ }
  const before=m.mes;
  let after=removeClockLines(before);
  // Only a prefix emitted for this request, on a fresh Flash reply.
@@ -80,7 +124,6 @@ export function finishTurn(c,id,type){
  if(tag&&Number(tag[1])<=p.days)after=after.slice(tag[0].length);
  if(after===before)return false;
  m.mes=after;
- const slot=m.swipe_id??0;
  if(Array.isArray(m.swipes)&&m.swipes[slot]===before)m.swipes[slot]=after;
  if(m.extra?.display_text===before)m.extra.display_text=after;
  c.updateMessageBlock?.(id,m);
