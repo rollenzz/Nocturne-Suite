@@ -1,3 +1,4 @@
+import {dialogueHead,moodFollowup} from './mood.js';
 import {feedback} from './messenger-core.js';
 import {REOPEN_MINUTES,parseTimestamp} from './time.js';
 import {scheduleState} from './calendar.js';
@@ -177,6 +178,7 @@ export function applyContinuation(ctx,type,coreChat,timing=null,allowInitiative=
   return false;
  }
  job.feedback=feedback(ctx,job.index);
+ job.timing=timing;job.allowMood=allowInitiative;
  job.reopen=!job.feedback&&allowInitiative&&timing?.reopen?timing:null;
  job.anchor=clean(coreLast.mes);
  job.request=buildRequest(job,timing);
@@ -200,7 +202,12 @@ export function finalizeContinuation(ctx,data,dryRun=false){
   job=null;
   return false;
  }
- if(job.reopen){
+ const carry=job.allowMood&&!job.feedback&&dialogueHead(data.prompt)&&
+  moodFollowup(ctx,job.index,job.mode,job.timing);
+ if(carry){
+  job.request=carry;
+  job.pause+=' · Текущий разговор';
+ }else if(job.reopen){
   job.opening=openingMode(ctx,job);
   if(job.opening==='thread')job.plan=startInitiative(data,ctx.chat,job.index,job.id);
   job.pause+=job.plan?' · Свой замысел':job.opening==='afterWork'?' · После работы':' · Свободное начало';
