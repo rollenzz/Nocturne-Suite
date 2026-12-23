@@ -84,7 +84,7 @@ function mount() {
     const parent=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
     if(!parent){console.warn('[Nocturne] Extensions settings panel unavailable');return;}
     const el=document.createElement('div'); el.id=PANEL;
-    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.13.0</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
+    el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>Nocturne Suite · 0.13.1</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content">
     <div data-noc="prefix-warning" hidden><span style="display:block;font-size:.95em;line-height:1.45"></span>
     <button type="button" class="menu_button" style="width:100%" >Очистить только &lt;think&gt;</button></div>
     <h3>Время переписки</h3><small data-noc="status"></small>
@@ -113,10 +113,10 @@ function init(){
             protectFlash(context(),data);
             prepareTurn(context(),data);
             verifyContinuation(context(),data);
-            applyMood(context(),data);
             prepareMessenger(context(),data);
             showPrefix(context(),document.getElementById(PANEL));
             if(active(context()))trackDayTags(attachDays(context(),data));
+            applyMood(context(),data);
         }catch{console.warn('[Nocturne] Chat context skipped');}
     });
     on('MESSAGE_RECEIVED',(i,type)=>{
@@ -137,6 +137,6 @@ function init(){
     document.addEventListener('input',e=>{if(e.target?.id==='start_reply_with')syncPrefix();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);
-    console.info('[Nocturne] Suite 0.13.0 loaded');
+    console.info('[Nocturne] Suite 0.13.1 loaded');
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

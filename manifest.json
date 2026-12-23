@@ -5,7 +5,7 @@
   "optional": [],
   "js": "index.js",
   "author": "Nocturne",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "auto_update": false,
   "generate_interceptor": "nocturneSuiteGenerationInterceptor",
   "css": "style.css"

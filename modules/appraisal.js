@@ -111,17 +111,36 @@ export function afterglow(c,end,now){
  return tone?'В твоих словах могла звучать '+tone+'. Если чувство ещё живо, дай ему продолжиться без повторной реакции на её слова.':'';
 }
 
+// Keep the conversational event and the scope of its delivery together.
+// The clock alone cannot select this branch.
+export function contactChange(e,s,prior,current){
+ const pending=['tense','spent','sharp'].includes(prior);
+ const answered=e.count>0&&(!e.reacted||e.explicit)&&
+  (pending||(prior==='concern'&&e.bids>0));
+ const closeness=!/(?:не хочу|не скучаю|не соскучилась|не хотелось бы|не хотела бы|не надо приезжать)/u.test(s)&&(absence.test(s)||approach.test(s));
+ const reunion=answered&&closeness&&prior!=='care'&&!['care','space'].includes(current);
+ return {answered,closeness,reunion};
+}
+
 // Several appraisals can be true simultaneously. Prioritise the changed goal
 // and the current bid over incidental details. Never expose a list as dialogue.
 export function appraisal(c,end,e,prior,current,voice){
  const s=plain(c.chat[end-1]);
  const sensitive=prior==='care'||['care','space','concern'].includes(current);
- const pending=['tense','spent','sharp'].includes(prior);
- const answered=e.count>0&&(!e.reacted||e.explicit)&&
-  (pending||(prior==='concern'&&e.bids>0));
- const closeness=!/(?:не хочу|не скучаю|не соскучилась|не хотелось бы|не хотела бы|не надо приезжать)/u.test(s)&&(absence.test(s)||approach.test(s));
+ const {answered,closeness,reunion}=contactChange(e,s,prior,current);
  const cues=[];
  if(current==='care'||current==='space')return [voice[current],eventCue(e)].filter(Boolean).join(' ');
+ if(reunion){
+  // One conversational act can carry both relief and longing. Stacking the
+  // general support, argument and advice cues used to invite a second ending.
+  return [eventCue(e),
+   'Ожидание закончилось. Ты получил её ответ. Напряжение спадает постепенно. Сейчас она тянется к тебе.',
+   obstacle.test(s)?'Если желание сейчас невыполнимо, откликнись на само желание. Беспомощность может злить тебя самого. Вы на одной стороне. Если злишься, не спорь с ней и не приписывай ей дурных мыслей.':'Скажи, как тебе самому сейчас от её близости.',
+   'Пусть в одном коротком личном отклике прозвучит облегчение, нежность или тоска. Можно быть резким и прямым. Остановись, как только сказал о своём. Оставь ей следующий ход. Без перехода к бытовым поручениям, проверкам и дежурным заверениям.',
+   current==='concern'?voice.concern:'',
+   'Прямая просьба о помощи и безопасность важнее краткости. Покажи только сообщение.'
+  ].filter(Boolean).join('\n');
+ }
  if(prior==='care'){
   cues.push('Она на связи. Что на самом деле стало известно о её безопасности? Учитывай свежие сведения. Само появление ничего больше не подтверждает.');
  }else if(answered){

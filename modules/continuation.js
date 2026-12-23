@@ -134,7 +134,7 @@ export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
    // Snapshot before ST removes a regeneration target. This is never a virtual user turn.
    job={id,revision:scopeRevision(),mode,length:ctx.chat.length-(mode==='regenerate'?1:0),
     tail:mode==='regenerate'?previous:last,prior:mode==='swipe'?previous:null,
-    ordinary:true,drafts:draftProfile(last)};
+    ordinary:true,drafts:draftProfile(last,ctx.chat.slice(-10,-1))};
    diagnostic='Другой вариант ответа на сообщение.';
    return false;
   }

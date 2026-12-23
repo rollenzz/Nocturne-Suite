@@ -21,6 +21,24 @@ const reframing=/(?:^|[^\p{L}])ты\s+не\s+[^.!?…]{1,72}?(?:[.!?…,;:—–
 function themes(text){
  return words(clean(text)).filter(w=>w.length>=6&&!/^(?:котор|теперь|только|сейча|просто|твоег|потом|твоей|сегод|похож|кажет|почему|хорош|своег|однак|впрочем|котен)/u.test(w)).map(w=>w.slice(0,6));
 }
+// Compare endings by content words, independently of opening variation.
+// Only a boolean leaves this function. Do not treat quoted user text or
+// alternative swipes as messages that were actually delivered.
+function repeatedEnding(drafts,exchange){
+ const stems=s=>new Set(words(s).filter(w=>w.length>=4&&!/^(?:очень|только|себя|тебе|тебя|мне|меня|сейчас|теперь|тогда|просто|тоже|этот|этого|всего|когда|можно|чтобы|будет|если|свою|даже|потом|твою|снова|опять|здесь|там)$/u.test(w)).map(w=>w.slice(0,5)));
+ const overlap=(a,b)=>{let n=0;for(const w of a)if(b.has(w)&&++n>=2)return true;return false;};
+ const prior=exchange.filter(m=>m?.is_user===false&&!m.is_system&&m.extra?.nocturne_chess_turn?.source!=='chess_auto')
+  .map(m=>stems(clean(m.mes)));
+ const tails=[];
+ for(const text of drafts.slice(0,3)){
+  const parts=text.split(/(?:[.!?…]+\s+|\[\[bubble\]\])/iu).filter(Boolean);
+  if(parts.length<2)continue;
+  const last=stems(parts.slice(Math.max(1,parts.length-2)).join(' '));
+  if(prior.some(w=>overlap(w,last))||tails.some(w=>overlap(w,last)))return true;
+  tails.push(last);
+ }
+ return false;
+}
 export function draftProfile(row,exchange=[]){
  const variants=Array.isArray(row.swipes)?row.swipes.slice(-12):[];
  const recent=variants.map(clean).filter(x=>x&&x!=='...').slice(-5);
@@ -38,7 +56,7 @@ export function draftProfile(row,exchange=[]){
  const some=re=>drafts.some(t=>re.test(t));
  const delivered=new Set(exchange.filter(m=>m&&!m.is_system).flatMap(m=>themes(m.mes)));
  const echo=delivered.size>0&&drafts.some(t=>themes(t).some(w=>delivered.has(w)));
- return {count:drafts.length,openings,repeated,reframing:drafts.slice(0,3).some(t=>reframing.test(t)),question:some(/\?/),echo,story:some(story),meta:some(meta),
+ return {count:drafts.length,openings,repeated,ending:repeatedEnding(drafts,exchange),reframing:drafts.slice(0,3).some(t=>reframing.test(t)),question:some(/\?/),echo,story:some(story),meta:some(meta),
   voice:some(/(?:услышать тебя|слышать тебя|тво(?:й|его|им|й же) голос|в этом интерфейсе)/iu),
   projection:some(/(?:ты (?:сама )?уже (?:закончила|освободилась|дома)|твой рабочий день|когда ты работаешь|собираешься (?:ли ты )?(?:уже )?домой)/iu),
   // Classify only the last few alternatives. A previous question about one
@@ -56,7 +74,8 @@ export function draftProfile(row,exchange=[]){
 // Repetition and dialogue intent, never a variant number, determine the cue.
 export function retryCue(d){
  if(!d?.count)return '';
- if(d.reframing)return 'Если она огорчена, пропусти опровержение и объяснение её чувств. Дай ей почувствовать, как она тебе дорога. Подойдёт одна личная деталь из вашей переписки. Можно закончить на ней, без встречного вопроса. Если она прямо попросила помощи, ответь по существу.';
+ if(d.reframing)return 'Если она огорчена, пропусти опровержение и объяснение её чувств. Дай ей почувствовать, как она тебе дорога. На этом можно остановиться. Если она прямо попросила помощи, ответь по существу.';
+ if(d.ending)return 'Если она просит разъяснений или помощи, ответь по существу. В личном разговоре смени сам ход. Дай одну собственную реакцию на новое в её словах и закончи на ней. Прежняя концовка, повторные советы и проверка их выполнения здесь лишние.';
  if(d.projection)return 'Опирайся на её последние слова. Если она интересуется тобой, дай ей ответ про себя без встречной проверки того, где она и что делает.';
  if(d.voice)return 'Попробуй выразить отношение прямо в паре слов. Останься в моменте переписки. Если она спросила о чувствах, можно ответить только на это.';
  if(d.coaching)return 'Если она просит помощи, ответь по существу. Иначе откликнись на её слова, оставив за кадром распоряжения и догадки о её занятиях.';

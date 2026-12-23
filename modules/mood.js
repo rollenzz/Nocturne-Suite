@@ -1,6 +1,6 @@
 // Reconstruct his mood from the visible branch for each generation. No mutable
 // counters, wall-clock timers, hidden outputs, or text copied into system roles.
-import {plain,bid,episode,appraisal,afterglow} from './appraisal.js';
+import {plain,bid,episode,appraisal,afterglow,contactChange} from './appraisal.js';
 import {clean,DIALOGUE_MARKER} from './variation.js';
 import {info,savedEmoji,enabled} from './messenger-core.js';
 import {parseTimestamp} from './time.js';
@@ -74,7 +74,7 @@ export function moodAt(c,end=c.chat.length,now=Date.now()){
    if(temper.test(s))peak=true;
    // A selected change of subject ends a check-in sequence.
    if(!asks&&!temper.test(s)&&!checkOnly.test(s)&&
-      !/(?:слез|волну|пережива|плач|пиш[ие]|молч|ответ|рядом|с тобой|успокои|моя хорошая|обним|расстро|жду тебя|я (?:все еще )?здесь)/u.test(s)&&
+      !/(?:слез|волну|пережива|плач|пиш[ие]|молч|ответ|рядом|с тобой|успокои|моя хорошая|обним|расстро|жду тебя|^(?:я )?жду[.!…]*$|я (?:все еще )?здесь)/u.test(s)&&
       (checks||++turns>1))reset('',at);
   }else if(temper.test(s))reset('cross',at);
   else if(hurt.test(s))reset('hurt',at);
@@ -138,6 +138,53 @@ export function moodFollowup(c,end,mode,timing){
   mood==='relief'?'Она уже отозвалась, ты уже ответил. Напряжение может отпускать постепенно. Не начинай ожидание заново.':voice[mood]||lingering,guard].filter(Boolean).join(' ');
 }
 
+// Flash's alternating-role conversion can fuse several separately delivered
+// check-ins into one long assistant message immediately before the reply.
+// In a verified reconnection, represent older outreach as delivery events
+// in THIS request only. Keep the last exchange, links, roles and date tags.
+const asksForDetail=/[?«»"“”]|(?:^|[^а-я])(?:почему|зачем|когда|где|как |что |помоги|повтори|напомни|ты (?:сказал|писал|говорил|спрашивал)|объясни|посоветуй|расскажи|покажи|можешь ли|пожалуйста|надо ли|совет|прошу|ты просил)/iu;
+const tokenSet=t=>new Set(t.toLowerCase().replace(/ё/g,'е').match(/[а-яa-z0-9]{4,}/gu)?.filter(w=>!/^(?:чтобы|если|когда|меня|тебя|тебе|себя|хочу|хотела|просто|очень|можешь|сейчас|пока|тоже|только|снова|даже|здесь|рядом)$/u.test(w)).map(w=>w.slice(0,4)));
+function focusHistory(c,data,end,frame,at){
+ if(!['vertexai','makersuite'].includes(data.chat_completion_source)||!/gemini[^\s/]*flash/i.test(data.model)||
+    frame.span<30*minute||frame.waiting<10*minute||frame.count<3||frame.count>8||frame.reacted)return;
+ const incoming=c.chat[end-1],raw=clean(incoming.mes);
+ if(!raw||raw.length>180||asksForDetail.test(raw)||info(incoming)?.reply||incoming.extra?.media?.length||incoming.extra?.file)return;
+ const rows=data.messages.slice();
+ const last=rows.findLastIndex(r=>r.role==='user');
+ if(last<frame.count||last!==rows.length-1)return;
+ const parent=end-frame.count-2;
+ if(parent<0||!c.chat[parent]?.is_user||c.chat[parent].is_system||danger.test(plain(c.chat[parent])))return;
+ const fresh=tokenSet(raw);
+ const pending=[];
+ for(let n=0;n<frame.count;n++){
+  const m=c.chat[parent+1+n],j=last-frame.count+n,r=rows[j];
+  if(!m||m.is_system||m.is_user!==false||m.extra?.nocturne_chess_turn||m.extra?.media?.length||
+    r.role!=='assistant'||r.name?.startsWith('example_')||r.tool_calls||r.function_call||r.signature)return;
+  const text=typeof r.content==='string'?r.content:
+   Array.isArray(r.content)&&r.content.length===1&&r.content[0]?.type==='text'&&!r.content[0].signature?r.content[0].text:null;
+  if(!text)return;
+  const prefix=text.match(/^(?:\[(?:d|m)\d+\]\s+)*/u)[0];
+  const body=clean(text.slice(prefix.length));
+  if(!body||danger.test(plain(m)))return;
+  const stored=clean(m.mes);
+  if(!stored||body!==stored&&(!m.name||body!==clean(m.name)+': '+stored))return;
+  const stamp=parseTimestamp(m.send_date,c.timestampToMoment);
+  if(n===frame.count-1||stamp===null||at-stamp<30*minute||body.length<24)continue;
+  const check=!!bid(plain(m));
+  // Once the first check-in has been sent, a new substantive message may
+  // have started a different subject. Preserve it even during a long wait.
+  if(!check&&stamp>=at-frame.waiting)continue;
+  // Do not suppress a reference she is explicitly picking up.
+  if(Array.from(tokenSet(body)).some(w=>fresh.has(w)))return;
+  pending.push({j,r,prefix,check});
+ }
+ for(const {j,r,prefix,check} of pending){
+  const text=prefix+(check?'[Ранее отправлено · попытка связаться]':'[Ранее отправлено · подробности свёрнуты]');
+  rows[j]={...r,content:typeof r.content==='string'?text:[{...r.content[0],text}]};
+ }
+ if(pending.length)data.messages=rows;
+}
+
 // A direct reply only. A matching last message prevents auxiliary prompts,
 // chess commentary, service turns or another preset from picking up the cue.
 export function applyMood(c,data,now=Date.now()){
@@ -153,5 +200,7 @@ export function applyMood(c,data,now=Date.now()){
  const anchor=frame.at!==null&&frame.at<=now?frame.at:now;
  const prior=moodAt(c,end-1,anchor),current=moodAt(c,end,anchor);
  const cue=appraisal(c,end,frame,prior,current,voice);
- return addCue(data,cue+'\n'+guard);
+ if(!addCue(data,cue+'\n'+guard))return false;
+ if(contactChange(frame,plain(last),prior,current).reunion)focusHistory(c,data,end,frame,anchor);
+ return true;
 }
