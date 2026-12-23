@@ -113,7 +113,7 @@ test('Direct cue is scoped, private and idempotent and only uses the correct gen
   const old=structuredClone(c.chat);
   assert.equal(applyMood(c,data,at(92)),true);
   assert.equal(applyMood(c,data,at(92)),false);
-  const sys=JSON.stringify(data.messages[0]);
+  const sys=JSON.stringify(data.messages.filter(m=>m.role==='system'));
   assert.match(sys,/постепенно/);assert.doesNotMatch(sys,/PRIVATE|DRAFT/);
   assert.deepEqual(c.chat,old);assert.equal(data.messages.at(-1),tail);
  }

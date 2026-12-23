@@ -68,7 +68,7 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment,trigg
  const note=voiceNote(c,index,data.type);
  const source=['swipe','regenerate'].includes(data.type)?data.type:moment?'chess_auto':
   trigger==='external_auto'?'external_auto':c.chat[index-1]?.is_user?'reply':trigger==='empty'?'empty':'continuation';
- const trace=(game,ply,kind)=>({id:game.id,ply,source,kind,version:'0.12.0'});
+ const trace=(game,ply,kind)=>({id:game.id,ply,source,kind,version:'0.13.0'});
  if(moment&&g?.id===moment.id&&addMoment(data,{...moment,context:[moment.context,note].filter(Boolean).join('\n')})){
   const {id,key,ply,kind,done}=moment;
   return {scope:chatIdentity(c),mode:data.type,index,id,allowed:'',trace:trace(g,moment.ply,moment.kind),snapshot:{id,key,ply,kind,done}};
