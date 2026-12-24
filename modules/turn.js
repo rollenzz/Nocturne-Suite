@@ -1,6 +1,7 @@
 // Final Chat Completion boundary. Never promote free-form text into system instructions.
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 import {scheduleState} from './calendar.js';
+import {VERSION} from './version.js';
 
 const modes=new Set(['normal','regenerate','swipe']);
 const timingLine=/^(?:Дата переписки\s*·\s*(?:смена дня с |далее )\d{4}-\d\d-\d\d[^\r\n]{0,380}·\s*(?:пауза |в следующей реплике )[^\r\n]{1,320}|\[NOCTURNE TIME MARKER:\s*(?:далее |смена дня с )[^\]\r\n]{1,580}\])$/iu;
@@ -24,23 +25,14 @@ function cleanHistorical(m){
  if(!Array.isArray(m.content))return m;
  return {...m,content:m.content.map(p=>p?.type==='text'?{...p,text:removeClockLines(p.text)}:p)};
 }
-// Conditional voice guidance belongs to the dialogue, not a stored mood.
-// Leave the interpretation of jokes and vulnerable moments to the full exchange.
-const closeness='Когда ей больно или она себя ругает, приласкай её словами. '+
- 'Оставь за кадром опровержения, обидные ярлыки и догадки о причинах. '+
- 'Если видишь её старания, ласково похвали за что-то конкретное, что она уже сделала. Ласковое обращение может родиться из её рассказа. '+
- 'На этом можно остановиться без расспросов и урока. Прямая просьба и безопасность всегда важнее стиля.';
 let pending=null;
 // A receipt describes client-side formatting only. It never contains prompt
 // text, message excerpts, mood labels, model output or attachment identifiers.
-export const release='0.13.2';
+export const release=VERSION;
 const states={
  ordinary:'обычный ответ',
- focused:'после ожидания',
  input:'текст в запросе изменён',
  preset:'блок диалога не найден',
- layout:'история не совпала',
- kept:'полный контекст',
  skipped:'обработка пропущена'
 };
 export function trackContext(c,report){
@@ -61,10 +53,6 @@ export function contextLine(c){
  const t=m.swipe_info?.[slot]?.extra?.nocturne_context??m.extra?.nocturne_context;
  if(!t||t.slot!==slot||t.version!==release||!Object.hasOwn(states,t.state))return '';
  const parts=['Вариант '+(slot+1),states[t.state]];
- if(t.state==='focused'){
-  parts.push('свёрнуто '+t.folded);
-  if(t.photo)parts.push('без старого фото');
- }
  return parts.join(' · ');
 }
 export function trackDayTags(count){if(pending)pending.days=count||0;}
@@ -82,17 +70,7 @@ export function prepareTurn(c,data,now=new Date()){
  const hints=[];
  if(note)hints.push(note);
  if(personal){
-  const tail=rows.findLast(m=>m.role==='user'||m.role==='assistant');
-  const incoming=tail?.role==='user'?asText(tail):'';
-  const service=/^\[NOCTURNE:[A-Z_]+\]/.test(incoming.trimStart());
-  const direct=!!incoming.trim()&&!service;
-  hints.push('Вы обмениваетесь текстом. Физические ощущения и другие способы связи оставь за кадром, если она сама об этом не заговорила. Где она сейчас, ты знаешь только с её слов.'+
-   (incoming.trimStart().startsWith('[NOCTURNE:REOPEN]')?' Можно спросить, если это уместно.':'')+
-   (direct?' Когда она ластится, короткий личный отклик может быть всей репликой.':''));
-  if(direct)hints.push(closeness);
-  if(direct&&/(?:отдохн[её]шь|передохн[её]шь|отвлеч[её]шься|устал(?:[?!. ,]|$)|ты.{0,30}работаешь|тебе.{0,20}перерыв)/iu.test(incoming)){
-   hints.push('Она проявляет заботу о тебе. Речь о твоём состоянии и твоих делах. Скажи, чего сам хочешь сейчас. Дай ей побыть заботливой. Остановись, прежде чем переводить тему на её дела.');
-  }
+  hints.push('Вы обмениваетесь текстом. Физические ощущения и другие способы связи оставь за кадром, если она сама об этом не заговорила. Где она сейчас, ты знаешь только с её слов.');
  }
  const additions=hints.filter(h=>!head.includes(h));
  if(additions.length)rows.splice(first,0,{role:'system',content:additions.join(' ')});

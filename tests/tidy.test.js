@@ -112,7 +112,7 @@ test('A personal message during play receives no chess style instructions',()=>{
  agree(game,'user',true);collection(ctx,true).games.push(game);
  prepareTurn(ctx,data);promptFor(ctx,data,{activeBoard:true});
  const sys=data.messages.filter(r=>r.role==='system').map(r=>r.content).join(' ');
- assert.match(sys,/NOCTURNE:BOARD/);assert.match(sys,/приласкай/);
+ assert.match(sys,/NOCTURNE:BOARD/);
  assert.doesNotMatch(sys,/повторного обращения|прозвищ|Можно спросить/);
 });
 test('Legacy hearts and emoji hearts look the same',()=>{

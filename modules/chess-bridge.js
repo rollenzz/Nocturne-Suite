@@ -1,3 +1,4 @@
+import {VERSION} from './version.js';
 import {freshBoard,briefReaction,quickHelp,proposal,focusOf} from './chess-tactics.js';
 import {addMoment} from './chess-talk.js';
 import {suiteActive,chatIdentity} from './scope.js';
@@ -68,7 +69,7 @@ export function promptFor(c,data,{review,analysis,activeBoard=false,moment,trigg
  const note=voiceNote(c,index,data.type);
  const source=['swipe','regenerate'].includes(data.type)?data.type:moment?'chess_auto':
   trigger==='external_auto'?'external_auto':c.chat[index-1]?.is_user?'reply':trigger==='empty'?'empty':'continuation';
- const trace=(game,ply,kind)=>({id:game.id,ply,source,kind,version:'0.13.2'});
+ const trace=(game,ply,kind)=>({id:game.id,ply,source,kind,version:VERSION});
  if(moment&&g?.id===moment.id&&addMoment(data,{...moment,context:[moment.context,note].filter(Boolean).join('\n')})){
   const {id,key,ply,kind,done}=moment;
   return {scope:chatIdentity(c),mode:data.type,index,id,allowed:'',trace:trace(g,moment.ply,moment.kind),snapshot:{id,key,ply,kind,done}};

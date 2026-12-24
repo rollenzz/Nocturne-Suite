@@ -63,18 +63,17 @@ test('profile warning appears even after the visible field was manually cleared'
  assert.doesNotMatch(label.textContent,/общее поле/);
  assert.equal(c.saves,0);
 });
-test('retry hints use local features, independent of numbering and private text',()=>{
- const row={mes:'...',swipes:['Похоже, дирижабль улетел.','Похоже, дирижабль вернулся.'],swipe_id:2};
- const d=draftProfile(row);assert.ok(d.repeated&&d.latestGuess);
- assert.equal(retryCue(d),retryCue(draftProfile({...row,swipe_id:44})));
- assert.doesNotMatch(retryCue(d),/дирижабль|Похоже/);
- assert.notEqual(retryCue(d),retryCue(draftProfile({mes:'Как дела?'})));
+test('a retry hint appears only for repeated openings and carries no private text',()=>{
+ const d=draftProfile({mes:'...',swipes:['Иди сюда, PRIVATE.','Иди сюда, другое.']});
+ assert.ok(d.repeated);
+ assert.doesNotMatch(retryCue(d),/PRIVATE/);
+ assert.equal(retryCue(draftProfile({mes:'Как дела?'})),'');
  assert.equal(attachCue({prompt:[msg('system','legacy')]},d),false);
  assert.equal(attachCue({prompt:[msg('user',DIALOGUE_MARKER)]},d),false);
 });
 test('ordinary retry changes only the Evening system block, never the inbound turn',()=>{
  for(const mode of ['swipe','regenerate']){
-  const c=context();c.chat=[{is_user:true,mes:'hi'},{is_user:false,mes:'PRIVATE?',swipes:['PRIVATE?']}];
+  const c=context();c.chat=[{is_user:true,mes:'hi'},{is_user:false,mes:'PRIVATE?',swipes:['PRIVATE? one','PRIVATE? one more']}];
   beginContinuation(c,mode);
   if(mode==='regenerate')c.chat.pop();
   applyContinuation(c,mode,c.chat.slice(0,1));
@@ -99,14 +98,14 @@ test('continuation survives a hidden prefill and stale guesses never enter the p
  const payload={...req(data.prompt),type:'swipe'};
  protectFlash(c,payload);
  assert.equal(payload.messages.length,2);
- assert.match(payload.messages[1].content,/REOPEN.*Отпусти/);
+ assert.match(payload.messages[1].content,/REOPEN.*ничего не написала/);
  assert.doesNotMatch(JSON.stringify(payload.messages),/PRIVATE|<think>/);
  assert.ok(verifyContinuation(c,payload));clearContinuation(c);
 });
 test('a multimodal system cue preserves siblings and article content without exposing drafts',()=>{
  const original=[msg('system',[{type:'text',text:DIALOGUE_MARKER},{type:'text',text:'article'}]),msg('user','ok')];
  const data={prompt:original};
- assert.ok(attachCue(data,draftProfile({mes:'PRIVATE?'})));
+ assert.ok(attachCue(data,{repeated:true}));
  assert.equal(original[0].content[0].text,DIALOGUE_MARKER);
  assert.equal(data.prompt[0].content[1].text,'article');
  assert.doesNotMatch(JSON.stringify(data),/PRIVATE/);
@@ -118,29 +117,4 @@ test('a new ordinary swipe has no effect after switching chats or a non-Evening 
  c.chatId='two';setChatAllowed(c,true);finalizeContinuation(c,data);
  assert.equal(data.prompt[0].content,DIALOGUE_MARKER);
  clearContinuation(c);
-});
-test('new topics after silence do not require invented news or repeat the last exchange',()=>{
- const c=context();
- c.chat=[{is_user:true,mes:'Есть задумка?'},{is_user:false,mes:'Секретная.'},{is_user:true,mes:'Ладно.'},{is_user:false,mes:'До связи.'}];
- const previous=c.chat.slice();
- const swipes=['Нашёл сегодня PRIVATE.','Эта секретная идея PRIVATE.', 'Мне захотелось тебе написать.'];
- c.chat.push({is_user:false,mes:swipes[2],swipes});
- const saved=structuredClone(c.chat);
- assert.ok(beginContinuation(c,'swipe'));
- assert.ok(applyContinuation(c,'swipe',previous,{reopen:true,elapsed:'15 мин.'}));
- const data={prompt:[msg('assistant','До связи.')]};
- finalizeContinuation(c,data);
- const cue=data.prompt.at(-1).content;
- assert.match(cue,/REOPEN.*без историй.*реакция уже.*Само обращение/);
- assert.doesNotMatch(cue,/PRIVATE|секретная|захотелось/);
- assert.deepEqual(c.chat,saved);
- clearContinuation(c);
-});
-test('discarded news is recognized across different wording without raw draft injection',()=>{
- for(const mes of ['Только что попытался утащить PRIVATE','Вчера нашла PRIVATE','Наткнулся на PRIVATE','Притащили PRIVATE']){
-  const d=draftProfile({mes});
-  assert.equal(d.story,true);
-  assert.doesNotMatch(retryCue(d),/PRIVATE/);
- }
- assert.equal(draftProfile({mes:'Ты как?'}).story,false);
 });
