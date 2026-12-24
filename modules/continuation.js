@@ -8,7 +8,7 @@ import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
 // Служебный ход сообщает только факты. Что и каким тоном писать, решает персонаж.
-export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Твоё последнее сообщение отправлено, прочитала ли она его, неизвестно. Напиши то, что сам сейчас захотел бы: дописать, позвать, заговорить о другом. Только само сообщение.';
+export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Твоё последнее сообщение отправлено, прочитала ли она его, неизвестно. Напиши то, что сам сейчас захотел бы: дописать, позвать, заговорить о другом. Это мессенджер, хватает пары слов. Уже сыгранную шутку оставь в прошлом. Только само сообщение.';
 export const SWIPE_REQUEST=REQUEST.replace('FOLLOWUP','RESWIPE');
 
 function silenceFacts(ctx,job){
