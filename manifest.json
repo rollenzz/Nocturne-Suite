@@ -4,9 +4,8 @@
   "requires": [],
   "optional": [],
   "js": "index.js",
-  "author": "Nocturne",
-  "version": "0.13.2",
+  "author": "Nocturne / Eva",
+  "version": "0.1.0",
   "auto_update": false,
-  "generate_interceptor": "nocturneSuiteGenerationInterceptor",
-  "css": "style.css"
+  "generate_interceptor": "nocturneSuiteGenerationInterceptor"
 }
