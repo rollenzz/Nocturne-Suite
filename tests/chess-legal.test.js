@@ -61,7 +61,9 @@ test('Use the requested ply, honor serious mode, keep ordinary chat free of coac
  assert.match(ask('слон на f1?',4),/слон f1 → только e2/);
  assert.doesNotMatch(ask('слон на f1?',4),/ещё НЕ сыгран/);
  assert.match(ask('слон на f1?'),/слон f1 → e2, d3/);
- assert.doesNotMatch(ask('как дела?'),/Легальные ходы/);
+ assert.match(ask('как дела?'),/Легальные ходы/);
+ assert.match(ask('как дела?'),/Если не просит, сама подсказка не нужна/);
+ assert.doesNotMatch(ask('как дела?'),/просит намёк/);
  g.mode='serious';
  assert.doesNotMatch(ask('куда поставить слона с f1?'),/Легальные ходы|слон f1 →/);
 });

@@ -198,3 +198,10 @@ export function adviceNote(pos,text){
  }
  return '';
 }
+
+// Словесный список фигур: модели часто путают FEN и «возвращают» снятые фигуры.
+export function inventory(pos){
+ const units=pos.board().flat().filter(Boolean);
+ const list=color=>units.filter(p=>p.color===color).map(p=>subject[p.type]+' '+p.square).join(', ');
+ return 'Сейчас на доске только эти фигуры. Белые: '+list('w')+'. Чёрные: '+list('b')+'. Остальные сняты.';
+}

@@ -1,4 +1,4 @@
-import {tactics,focusOf,proposalNote,legalGuide} from './chess-tactics.js';
+import {tactics,focusOf,proposalNote,legalGuide,inventory} from './chess-tactics.js';
 // Canonical game = initial position + legal UCI moves. Chat text has no write access.
 import {Chess} from '../vendor/chess/chess.js';
 
@@ -128,19 +128,25 @@ export function boardContext(game,{ply=game.moves.length,review=false,analysis,t
   last?'Последний ход '+(last.color===game.player?'её':'твой')+' — '+describe(last)+'.':'',
   (!ended||review)&&!pos.isGameOver()?'Ходят '+side(pos.turn())+(pos.inCheck()?', король под шахом.':'.'):'',
   'FEN '+pos.fen(),
+  inventory(pos),
   (!ended||review)&&last?tactics(pos,last,game.player,{details:topic||review,reaction,serious}):'',
   'Вы оба видите доску и все ходы. Не проси показать позицию или ход. Варианты обсуждай как возможные, ходы делаются на доске. Обычная беседа продолжается свободно. Если она о другом, шахматы оставь за кадром.'
  ];
 
+ const line=analysis?.key===keyFor(game,ply)&&(topic||review||pos.turn()===game.player)&&!(ended&&!review)?lineFor(pos,analysis.line):[];
  if(serious)parts.push('До конца серьёзной партии сохраняй интригу, без подсказок.');
  if((topic||review)&&!serious){
-  const line=analysis?.key===keyFor(game,ply)?lineFor(pos,analysis.line):[];
   parts.push(proposalNote(pos,pair));
-  if(line.length){
+  if(!line.length)parts.push('Проверенного варианта сейчас нет, не называй ход лучшим.');
+ }
+ // Проверенный ход лежит про запас при любом сообщении: просьбу о совете не нужно угадывать по словам.
+ if(!serious&&line.length){
+   parts.push('Если она сейчас просит совет или помощь, в любых словах, опирайся на этот вариант. Если не просит, сама подсказка не нужна, просто поддерживай разговор.');
    parts.push('Проверенный вариант для разбора, ещё НЕ сыгран — '+line.map(m=>m.san).join(' ')+'. '+lesson(pos,analysis.line));
    parts.push('Если она просит выбрать ход за неё, опирайся на первый ход варианта ('+line[0].san+'). В вопросе о конкретной фигуре отличай её возможности от общего совета. Легальность остальных ходов не делает их хорошими советами. Не рекомендуй отдавать фигуру ради эффектного шаха.');
-  }
-  parts.push('Если она просит намёк, дай одну короткую зацепку. Объясняй как партнёр. Прямой ответ давай по просьбе. Если нет анализа, не заявляй, что ход лучший.');
+ }
+ if((topic||review)&&!serious){
+  parts.push('Если она просит намёк, дай одну короткую зацепку. Объясняй как партнёр. Прямой ответ давай по просьбе.');
   const error=game.errors.find(e=>e.ply===ply||(!review&&ply-e.ply<=2&&ply>e.ply));
   if(error)parts.push('Она сыграла '+game.moves[error.ply]+'. Сильнее было '+error.best+'. Возможный ответ на сыгранное — '+error.reply+'.');
   if(book){
@@ -149,7 +155,8 @@ export function boardContext(game,{ply=game.moves.length,review=false,analysis,t
    const frequent=[...counts].filter(([,n])=>n>1).sort((a,b)=>b[1]-a[1])[0];
    if(frequent)parts.push('В ваших разборах повторялось — '+frequent[0]+'.');
   }
-  parts.push(legalGuide(pos,focus));
  }
+ // Факты о ходах нужны при любой формулировке: по одному FEN модель угадывает.
+ if(!serious&&(!ended||review))parts.push(legalGuide(pos,focus));
  return parts.filter(Boolean).join('\n');
 }

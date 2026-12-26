@@ -31,7 +31,7 @@ test('An attack on a queen can prompt a comment before capture. The reaction nee
   assert.ok(briefReaction(s));
   const ctx=sys(s);
   assert.match(ctx,/короткая реакция/);assert.match(ctx,/под ударом всё ещё на доске/);
-  assert.doesNotMatch(ctx,/Легальные ходы|Возможный размен/);
+  assert.doesNotMatch(ctx,/просит намёк|Возможный размен/);
  }
  assert.equal(c.chat.length,2);
  c.chat.push({is_user:false,mes:'Вариант'});
@@ -41,12 +41,12 @@ test('Role inversion, no stale emphasis and no coaching during a serious game',(
  const {g,c,sys}=setup('e2e4 d7d5 e4d5 d8d5 b1c3','b');
  assert.match(sys('ой'),/Твой конь на c3 атакует её ферзя на d5/);
  assert.match(sys('что теперь делать?'),/Легальные ходы/);
- assert.doesNotMatch(sys('ой, у меня курьер'),/короткая реакция|Легальные ходы/);
+ assert.doesNotMatch(sys('ой, у меня курьер'),/короткая реакция|просит намёк/);
  g.mode='serious';
  assert.doesNotMatch(sys('подскажи ход'),/Легальные ходы|Возможный размен/);
  c.chat[0].send_date=7;assert.doesNotMatch(sys('ой'),/короткая реакция/);
  c.chat[0].send_date=1;g.movedAt-=200000;assert.doesNotMatch(sys('ой'),/короткая реакция/);
- assert.doesNotMatch(sys('что делать?','normal',false),/Легальные ходы/);
+ assert.doesNotMatch(sys('что делать?','normal',false),/просит намёк/);
  assert.doesNotMatch(boardContext(g,{ply:4,review:true}),/конь на c3/);
 });
 test('Countercapture is a checked hypothetical branch. The live board does not change',()=>{

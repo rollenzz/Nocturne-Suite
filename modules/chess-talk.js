@@ -12,7 +12,11 @@ export function momentFor(g,mode='natural',now=Date.now()){
  if(!g||mode==='off'||!['active','done'].includes(g.status))return null;
  const n=g.moves.length,last=g.speech,calm=mode==='calm';
  if(g.status==='done')return last?.finished?null:'result';
- if(!['natural','calm'].includes(mode)||!n||last?.count>=(calm?5:10))return null;
+ if(!['natural','calm'].includes(mode)||!n)return null;
+ // В обучении совет в плохой позиции не ждёт обычной паузы и лимита реплик.
+ const a=g.insight;
+ if(g.mode==='learn'&&a?.key===keyFor(g)&&a.cp<=-250&&n-(g.troubleAt??-99)>=6&&position(g).turn()===g.player)return 'trouble';
+ if(last?.count>=(calm?5:10))return null;
  const apart=n-(last?.ply??0),elapsed=now-(last?.at??g.decided??now);
  if(last&&(apart<(calm?6:2)||elapsed<(calm?45000:25000)))return null;
  const p=position(g);
@@ -39,6 +43,7 @@ export function momentFor(g,mode='natural',now=Date.now()){
 }
 export function markSpoken(g,now=Date.now(),kind){
  g.speech={at:now,ply:g.moves.length,count:(g.speech?.count||0)+1,finished:g.status==='done',kind};
+ if(kind==='trouble')g.troubleAt=g.moves.length;
 }
 export function eventPrompt(g,kind){
  const p=position(g),history=p.history({verbose:true}),last=history.at(-1),prior=history.at(-2);
@@ -54,6 +59,7 @@ export function eventPrompt(g,kind){
   material:'Только что взяли фигуру. Отреагируй со своей стороны, особенно если она переиграла тебя.',
   queen:'На доске взяли ферзя. Учитывай возможный размен.',
   turn:'У неё был более сильный ход. Если хочется, слегка намекни, на что стоило обратить внимание. Без лекции.',
+  trouble:'Сейчас режим обучения, и у неё очень невыгодная позиция. Помоги сама не дожидаясь вопроса: по-своему и по-доброму скажи, что под угрозой, и дай один совет по проверенному варианту. Коротко, без лекции.',
   aside:'Шахматы идут своим чередом. Если хочешь, подхвати ещё актуальную тему из недавних реплик. Доску можно вообще не упоминать.',
   result:'Партия закончилась. '+outcome+' Откликнись на итог, не продолжай игру.'
  }[kind];
@@ -69,7 +75,7 @@ export function eventPrompt(g,kind){
 // or turn a just-finished game into an invitation to start another one.
 export function makeMoment(g,kind){
  return {key:keyFor(g),id:g.id,ply:g.moves.length,done:g.status==='done',kind,
-  context:boardContext(g),cue:eventPrompt(g,kind)};
+  context:boardContext(g,kind==='trouble'?{analysis:g.insight}:{}),cue:eventPrompt(g,kind)};
 }
 export function addMoment(data,m){
  const rows=data.messages.slice(),first=rows.findIndex(r=>r.role!=='system');
