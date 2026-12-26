@@ -1,4 +1,4 @@
-# Nocturne Suite 0.14.2
+# Nocturne Suite 0.14.3
 
 ## Установка и обновление
 

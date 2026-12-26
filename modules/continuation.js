@@ -1,4 +1,5 @@
 import {episode} from './presence.js';
+import {occasion,OCCASIONS} from './initiative.js';
 import {feedback} from './messenger-core.js';
 import {parseTimestamp} from './time.js';
 import {scheduleState} from './calendar.js';
@@ -7,8 +8,8 @@ import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Empty Send and regeneration of its reply share a virtual user turn.
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
-// Служебный ход сообщает только факты. Что и каким тоном писать, решает персонаж.
-export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Твоё последнее сообщение отправлено, прочитала ли она его, неизвестно. Напиши то, что сам сейчас захотел бы: дописать, позвать, заговорить о другом. Это мессенджер, хватает пары слов. Уже сыгранную шутку оставь в прошлом. Только само сообщение.';
+// Служебный ход сообщает факты и передаёт ему очередь. Что и каким тоном писать, решает персонаж.
+export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала, это обычное дело и не тема для сообщения. Напиши то, что сам сейчас захотел бы, чтобы ей было что подхватить. Это мессенджер, хватает одной-трёх фраз. Уже сыгранную шутку оставь в прошлом. Только само сообщение.';
 export const SWIPE_REQUEST=REQUEST.replace('FOLLOWUP','RESWIPE');
 
 function silenceFacts(ctx,job){
@@ -32,7 +33,7 @@ function reactionRequest(job){
 function buildRequest(ctx,job){
  if(job.feedback)return reactionRequest(job);
  const base=job.timing?.reopen?REQUEST.replace('FOLLOWUP','REOPEN'):job.mode==='normal'?REQUEST:SWIPE_REQUEST;
- return [base,silenceFacts(ctx,job),retryCue(job.drafts)].filter(Boolean).join(' ');
+ return [base,occasion(job.turn),silenceFacts(ctx,job),retryCue(job.drafts)].filter(Boolean).join(' ');
 }
 function textPart(message){
  const c=message?.content;
@@ -98,6 +99,7 @@ export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
   id,revision:scopeRevision(),mode,length:ctx.chat.length-(deleted?1:0),
   tail:deleted?previous:last,prior:mode==='swipe'?previous:null,
   drafts:mode==='normal'?{count:0}:draftProfile(last),
+  turn:mode==='swipe'?ctx.chat.length+(last.swipes?.length||0):Math.floor(Math.random()*OCCASIONS.length),
   armed:false,applied:false,checked:false,request:'',
  };
  diagnostic=labels[mode]+': ожидаю сборку запроса.';
