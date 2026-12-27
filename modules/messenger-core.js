@@ -1,6 +1,8 @@
 // Replies and manual reactions address exact variants. Delivered character
 // reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
+import {seriesGuide,readSeries,seriesSize} from './series.js';
+import {DIALOGUE_MARKER} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 
 export const emojis=Object.freeze(['❤','😏','😂','🥺','😭','💋','👍🏻','👎🏻','😡','😎']);
@@ -137,7 +139,8 @@ export function prepareMessenger(c,data){
  if(first<0||rows.some(r=>r.role==='system'&&text(r).includes('[NOC:MESSENGER]')))return;
  const end=c.chat.length-(data.type==='swipe'?1:0);
  const refs=match(c.chat,end,rows);
- if(!refs.length)return;
+ const allowSeries=rows.slice(0,first).some(r=>text(r).includes(DIALOGUE_MARKER));
+ if(!refs.length&&!allowSeries)return;
  const {byId,hearts}=indexChat(c.chat.slice(0,end));
  const meta=[];
  const incoming=feedback(c,end);
@@ -145,6 +148,8 @@ export function prepareMessenger(c,data){
   const v=info(m);
   let prefix=label==='m1'?'':'['+label+'] ';
   if(v){
+   const size=allowSeries?seriesSize(m,v):1;
+   if(size>1)meta.push(label+' — серия из '+size+' реплик за одну отправку');
    if(v.only&&v.react?.emoji===normalizeEmoji(m.mes))meta.push(label+' — твоя реакция без отдельной реплики');
    if(savedEmoji(v.mine))meta.push('Её реакция на '+label+' '+savedEmoji(v.mine)+(incoming?.index===i?' (последний отклик)':''));
    if(hearts.has(v.id))meta.push('Твоя реакция на '+label+' '+hearts.get(v.id));
@@ -162,14 +167,15 @@ export function prepareMessenger(c,data){
   if(prefix)rows[j]=prepend(rows[j],prefix);
  }
  const last=refs[0];
- const instructions=[
+ const instructions=last?[
   '[NOC:MESSENGER] Обычно просто пиши текст. Метки [mN] принадлежат интерфейсу, не повторяй их. m1 — последнее сообщение '+(last.m.is_user?'собеседницы':'от тебя')+' без метки перед служебными данными. ↪ означает ответ на сообщение.',
   ...meta,
   'Для формата Nocturne разрешены два необязательных действия отдельной строкой в конце. [REACT:mN:❤] ставит реакцию на её сообщение, [REPLY:mN] прикрепляет к тексту цитату более ранней реплики. Замени N её номером. Используй редко, когда хочется вернуться к конкретным словам или когда одной реакции достаточно вместо текста. Выбирай в своём характере из '+emojis.join(' ')+'.'
- ];
+ ]:['[NOC:MESSENGER]'];
+ if(allowSeries)instructions.push(seriesGuide);
  rows.splice(first,0,{role:'system',content:instructions.join('\n')});
  data.messages=rows;
- pending={id:chatIdentity(c),rev:scopeRevision(),end,mode:data.type,refs};
+ pending={id:chatIdentity(c),rev:scopeRevision(),end,mode:data.type,refs,allowSeries};
 }
 function parse(value,refs,chat){
  let react,reply;
@@ -192,7 +198,9 @@ export function finishMessenger(c,id,type){
  const m=c.chat[id];
  if(!enabled(c)||p.id!==chatIdentity(c)||p.rev!==scopeRevision()||!eligible(m)||m.is_user||
     (p.mode!==type&&!(p.mode==='regenerate'&&type==='normal')))return false;
- const before=m.mes,{body,react,reply}=parse(before,p.refs,c.chat);
+ const before=m.mes,actions=p.refs.length?parse(before,p.refs,c.chat):{body:before};
+ const {react,reply}=actions;
+ const {body,series}=p.allowSeries?readSeries(actions.body):actions;
  // A new swipe can inherit extra from the outgoing variant in Tavern.
  if(p.mode==='swipe'&&m.extra?.[key]){
   delete m.extra[key];
@@ -209,7 +217,8 @@ export function finishMessenger(c,id,type){
  if(m.extra?.display_text===before)m.extra.display_text=after;
  // Only validated actions can replace a previously delivered reaction.
  if(react)write(react.m,{theirs:react.emoji});
- if(react||(reply&&body))write(m,{
+ if(series||react||(reply&&body))write(m,{
+  ...(series?{series}:{}),
   ...(reply&&body?{reply:identify(reply)}:{}),
   ...(react?{react:{to:identify(react.m),emoji:react.emoji},only}:{})
  });

@@ -9,8 +9,8 @@ import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
 // Общий формат. При сборке Evening после паузы получает отдельный ход для инициативы.
-export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Следующее сообщение пишешь ты. Только само сообщение.';
-export const REOPEN_REQUEST='[NOCTURNE:REOPEN] Она тебе пока ничего не написала. Был перерыв, пишешь первым ты. Только само сообщение.';
+export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Сейчас пишешь ты. Выведи только текст для неё.';
+export const REOPEN_REQUEST='[NOCTURNE:REOPEN] Она тебе пока ничего не написала. Был перерыв, пишешь первым ты. Выведи только текст для неё.';
 export const AWAY='От неё давно нет вестей.';
 export const SWIPE_REQUEST=REQUEST.replace('FOLLOWUP','RESWIPE');
 
@@ -28,7 +28,7 @@ function silenceFacts(ctx,job){
 function reactionRequest(job){
  const {emoji,last}=job.feedback;
  return '[NOCTURNE:REACTION] Она поставила реакцию '+emoji+' на '+(last?'твоё последнее сообщение':'одно из твоих предыдущих сообщений')+
-  ', текста не писала. Только само сообщение.'+
+  ', текста не писала. Выведи только текст для неё.'+
   (job.timing?.reopen?' С твоего последнего сообщения прошло '+job.timing.elapsed.replace(/\.$/,'')+'.':'');
 }
 function buildRequest(ctx,job){

@@ -1,0 +1,70 @@
+// One generated variant, with optional, explicit sends. The model picks the
+// boundaries. Persist only paragraph counts, never markup or duplicate text.
+export const seriesGuide='Ты можешь отправить одно сообщение или несколько подряд. Если одну реплику ты бы уже отправил, а вторую тут же дописал сам, поставь между ними [[BUBBLE]] на отдельной строке. В серии две или три самостоятельные реплики. Обычные абзацы оставляй внутри одного сообщения. Если ждёшь её реакции, остановись.';
+
+const paragraphs=s=>s.split(/\r?\n(?:[ \t]*\r?\n)+/u);
+const marker=/^[ \t]*\[\[BUBBLE\]\][ \t]*\r?$/imu;
+export function readSeries(value){
+ if(!marker.test(value))return {body:value};
+ const groups=[''];
+ let fence='';
+ for(const line of value.split('\n')){
+  const code=line.match(/^ {0,3}(`{3,}|~{3,})/u)?.[1];
+  if(code&&!fence)fence=code;
+  else if(code?.startsWith(fence)&&line.trim()===code)fence='';
+  if(!fence&&marker.test(line)){groups.push('');continue;}
+  groups[groups.length-1]+=line+'\n';
+ }
+ if(groups.length===1)return {body:value};
+ const parts=groups.map(s=>s.trim()).filter(Boolean);
+ // Keep a final sticker attached to the preceding send.
+ if(parts.length>1&&/^\[STICKER:[^\]]+\]$/iu.test(parts.at(-1))){
+  const sticker=parts.pop();
+  parts[parts.length-1]+='\n'+sticker;
+ }
+ const body=parts.join('\n\n');
+ // Never discard extra prose.
+ if(parts.length<2||parts.length>3)return {body};
+ return {body,series:parts.map(s=>paragraphs(s).length)};
+}
+
+export function seriesSize(m,info){
+ const counts=info?.series;
+ if(!Array.isArray(counts)||counts.length<2||counts.length>3||
+    !counts.every(n=>Number.isSafeInteger(n)&&n>0)||m?.is_user!==false||typeof m.mes!=='string')return 1;
+ return paragraphs(m.mes.trim()).length===counts.reduce((a,b)=>a+b,0)?counts.length:1;
+}
+
+// Move the already formatted paragraphs. No second Markdown pass or innerHTML.
+// Unsupported markup stays in the original single bubble, including on edit.
+export function renderSeries(box,m,info){
+ const counts=seriesSize(m,info)>1?info.series:null;
+ const wrapped=Array.from(box.querySelectorAll(':scope > .noc-part'));
+ if(wrapped.length){
+  if(counts&&wrapped.length===counts.length&&wrapped.every((part,i)=>part.dataset.count===String(counts[i])))return;
+  for(const part of wrapped)part.replaceWith(...part.childNodes);
+ }
+ if(!counts)return;
+ const total=counts.reduce((a,b)=>a+b,0);
+ const nodes=[...box.childNodes];
+ const blocks=nodes.filter(n=>n.nodeType!==3||n.textContent.trim());
+ const sticker=blocks.at(-1)?.classList?.contains('noc-sticker-render')?blocks.pop():null;
+ if(blocks.length!==total||blocks.some(n=>n.nodeName!=='P')){
+  // Some display modes supply one plain text node rather than Markdown.
+  if(sticker||blocks.length!==1||blocks[0].nodeType!==3||blocks[0].data.trim()!==m.mes.trim())return;
+  const lines=paragraphs(blocks[0].data.trim());
+  blocks.length=0;
+  for(const line of lines){
+   const p=document.createElement('p');p.textContent=line;blocks.push(p);
+  }
+ }
+ const parts=counts.map(count=>{
+  const part=document.createElement('div');
+  part.className='noc-part';
+  part.dataset.count=String(count);
+  part.append(...blocks.splice(0,count));
+  return part;
+ });
+ if(sticker)parts.at(-1).append(sticker);
+ box.replaceChildren(...parts);
+}

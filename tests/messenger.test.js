@@ -160,3 +160,63 @@ test('feedback follows the actual turn, can be removed, and does not repeat on a
  toggleReaction(last,'😭');assert.equal(feedback(c).last,true);
  setChatAllowed(c,false);assert.equal(feedback(c),null);
 });
+
+test('One generated series is one variant, keeps actions and survives a round trip',()=>{
+ const c=setup(),d=request(c);
+ d.messages[0].content='[NOCTURNE:DIALOGUE]';
+ prepareMessenger(c,d);
+ assert.equal(JSON.stringify(d.messages).split('[[BUBBLE]]').length,2);
+ const m=receive(c,'Да.\r\n[[BUBBLE]]\r\n\r\nПодожди.\n\nЕщё кое-что.\n[REACT:m1:😎]\n[REPLY:m1]');
+ assert.equal(c.chat.length,4);
+ assert.equal(m.mes,'Да.\n\nПодожди.\n\nЕщё кое-что.');
+ assert.equal(m.swipes[0],m.mes);
+ assert.equal(info(m).reply,info(c.chat[2]).id);
+ assert.equal(info(c.chat[2]).theirs,'😎');
+ toggleReaction(m,'😂');
+ const copy=JSON.parse(JSON.stringify(m));
+ assert.deepEqual(info(copy).series,[1,2]);
+ assert.deepEqual(copy.swipe_info[0].extra,copy.extra);
+ const next=request(c,'swipe');
+ next.messages[0].content='[NOCTURNE:DIALOGUE]';
+ prepareMessenger(c,next);
+ m.swipe_id=1;m.swipes.push('Один.');m.mes=m.swipes[1];
+ m.swipe_info.push(structuredClone(m.swipe_info[0]));
+ finishMessenger(c,3,'swipe');
+ assert.equal(info(m),null);
+ assert.deepEqual(m.swipe_info[0].extra,copy.extra);
+ assert.deepEqual(m.swipes,[copy.mes,'Один.']);
+});
+test('Unmatched history still permits series without granting reactions or quote targets',()=>{
+ const c=setup(),d=request(c);
+ d.messages=[{role:'system',content:'[NOCTURNE:DIALOGUE]'},{role:'user',content:'edited input'}];
+ prepareMessenger(c,d);
+ assert.match(d.messages[1].content,/\[\[BUBBLE\]\]/);
+ assert.doesNotMatch(d.messages[1].content,/REACT|REPLY/);
+ const m=receive(c,'Раз\n[[BUBBLE]]\nДва\n[[BUBBLE]]\nТри');
+ assert.deepEqual(info(m).series,[1,1,1]);
+ assert.equal(m.mes,'Раз\n\nДва\n\nТри');
+});
+test('Plain paragraphs and other presets never opt in by accident',()=>{
+ for(const use of [false,true]){
+  const c=setup(),d=request(c);
+  if(use)d.messages[0].content='[NOCTURNE:DIALOGUE]';
+  prepareMessenger(c,d);
+  const s=use?'Раз\n\nДва':'Раз\n[[BUBBLE]]\nДва';
+  c.chat.push(message(false,s));
+  assert.equal(finishMessenger(c,3,'normal'),false);
+  assert.equal(info(c.chat[3]),null);
+  assert.equal(c.chat[3].mes,s);
+ }
+});
+test('A series is visible to the model but counts as one attempt to reach the user',async()=>{
+ const {episode}=await import('../modules/presence.js');
+ const c=setup(),d=request(c);
+ d.messages[0].content='[NOCTURNE:DIALOGUE]';
+ prepareMessenger(c,d);
+ receive(c,'Раз\n[[BUBBLE]]\nДва');
+ const next=request(c);next.messages[0].content='[NOCTURNE:DIALOGUE]';
+ prepareMessenger(c,next);
+ assert.match(next.messages[1].content,/m1 — серия из 2/);
+ cancelMessenger();
+ assert.equal(episode(c,c.chat.length,Date.now()).count,1);
+});

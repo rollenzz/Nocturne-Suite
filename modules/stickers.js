@@ -64,14 +64,15 @@ function renderChat(){
     n.replaceWith(f);
    }
   }
+  const host=box.querySelector(':scope > .noc-part:last-child')||box;
   const stickers=[...box.querySelectorAll('.noc-sticker-render')];
   if(stickers.length){
-   const significant=[...box.childNodes].filter(n=>n.nodeType!==3||n.textContent.trim());
+   const significant=[...host.childNodes].filter(n=>n.nodeType!==3||n.textContent.trim());
    const tail=significant.slice(-stickers.length);
    if(!stickers.every((n,i)=>n===tail[i])){
     const parents=new Set(stickers.map(n=>n.parentElement));
-    for(const sticker of stickers)box.append(sticker);
-    for(const p of parents)if(p!==box&&p.tagName==='P'&&!p.textContent.trim()&&!p.querySelector('img,video,audio,svg,button,input'))p.remove();
+    for(const sticker of stickers)host.append(sticker);
+    for(const p of parents)if(p!==host&&p.tagName==='P'&&!p.textContent.trim()&&!p.querySelector('img,video,audio,svg,button,input'))p.remove();
    }
   }
  }

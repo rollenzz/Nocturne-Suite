@@ -1,3 +1,4 @@
+import {renderSeries} from './series.js';
 import {chatIdentity} from './scope.js';
 import {enabled,eligible,emojis,displayEmoji,excerpt,indexChat,info,linkReply,quickEmoji,toggleReaction,cancelMessenger,savedEmoji,pinVisibleReactions} from './messenger-core.js';
 
@@ -127,6 +128,7 @@ export function renderMessenger(chat){
   const block=row.querySelector(':scope > .mes_block'),bubble=block?.querySelector(':scope > .mes_text');
   if(!bubble)continue;
   const v=active&&eligible(m)&&!bubble.querySelector('textarea,[contenteditable="true"]')?info(m):null;
+  if(v?.series||bubble.querySelector(':scope > .noc-part'))renderSeries(bubble,m,v);
   const old=rendered.get(block);
   if(!v&&!old&&!block.classList.contains('noc-react-only')&&!block.querySelector('.noc-quote,.noc-chips'))continue;
   const target=ids.get(v?.reply),source=Number.isInteger(target)?c.chat[target]:null;

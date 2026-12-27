@@ -976,3 +976,25 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 #nocturne-dashboard .noc-days b{font-weight:600}
 #nocturne-dashboard #nocturne-suite-settings h3{margin:16px 0 6px}
 #nocturne-dashboard #nocturne-suite-settings p{font-size:15px;line-height:1.45;margin:6px 0}
+
+/* A series remains a single swipe, quote target and timestamp. */
+#chat.noc-ios .mes[is_user="false"]:not([is_system="true"]):not(.smallSysMes) .mes_block>.mes_text:not(.inline_media):not(:has(.edit_textarea)):has(>.noc-part){
+ background:transparent!important;padding:0!important;overflow:visible!important;
+ display:flex!important;flex-direction:column;align-items:flex-start;gap:4px;
+}
+#chat.noc-ios .mes_text>.noc-part{
+ max-width:100%;width:fit-content;box-sizing:border-box;padding:10px 14px;
+ background:var(--noc-character);border-radius:8px 19px 19px 8px;overflow-wrap:anywhere;
+}
+#chat.noc-ios .mes_text>.noc-part:first-child{border-top-left-radius:19px}
+#chat.noc-ios .mes_text>.noc-part:last-child{border-bottom-left-radius:5px}
+#chat.noc-ios .mes_text>.noc-part>p{margin:0 0 .45em!important;padding:0!important;background:none!important}
+#chat.noc-ios .mes_text>.noc-part>p:last-child{margin-bottom:0!important}
+#chat.noc-ios .noc-part>.noc-sticker-render{display:flex!important;width:fit-content;max-width:100%;margin-top:6px}
+#chat.noc-ios .noc-part>.noc-sticker-render img{width:104px;height:104px;max-width:100%;object-fit:contain}
+@media (prefers-reduced-motion:no-preference){
+ #chat.noc-ios.noc-ios-motion .mes.noc-arriving>.mes_block:not(.slide)>.mes_text>.noc-part:not(:first-child){
+  animation:noc-rise 200ms ease-out 150ms backwards;
+ }
+ #chat.noc-ios.noc-ios-motion .mes.noc-arriving>.mes_block:not(.slide)>.mes_text>.noc-part:nth-child(3){animation-delay:305ms}
+}
