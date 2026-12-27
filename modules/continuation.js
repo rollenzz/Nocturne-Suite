@@ -8,10 +8,9 @@ import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
 // Служебный ход сообщает факты и передаёт ему очередь. Что и каким тоном писать, решает персонаж.
-export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Напиши то, что сам сейчас захотел бы добавить к вашему разговору: по-прежнему о нём и о вас. Это мессенджер, хватает пары слов. Уже сыгранную шутку оставь в прошлом. Только само сообщение.';
-// REOPEN — любой перерыв в разговоре. Беспокойство уместно только когда от неё давно нет вестей (AWAY).
-export const REOPEN_REQUEST='[NOCTURNE:REOPEN] Она тебе пока ничего не написала. Был перерыв, и ты пишешь первым, потому что она тебе не безразлична. Что было у неё на душе, когда вы расстались, ты помнишь. Это мессенджер, хватает пары живых фраз. Только само сообщение.';
-export const AWAY='От неё давно нет вестей. Близкому человеку естественно это заметить и спросить, всё ли в порядке, смотря по тому, как вы расстались и который сейчас час. Если уже спрашивал, не повторяйся.';
+export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Следующее сообщение пишешь ты. Только само сообщение.';
+export const REOPEN_REQUEST='[NOCTURNE:REOPEN] Она тебе пока ничего не написала. Был перерыв, пишешь первым ты. Только само сообщение.';
+export const AWAY='От неё давно нет вестей.';
 export const SWIPE_REQUEST=REQUEST.replace('FOLLOWUP','RESWIPE');
 
 function silenceFacts(ctx,job){
@@ -28,7 +27,7 @@ function silenceFacts(ctx,job){
 function reactionRequest(job){
  const {emoji,last}=job.feedback;
  return '[NOCTURNE:REACTION] Она поставила реакцию '+emoji+' на '+(last?'твоё последнее сообщение':'одно из твоих предыдущих сообщений')+
-  ', текста не писала. Смысл эмодзи зависит от вашего разговора. Ответь так, как тебе сейчас хочется. Только само сообщение.'+
+  ', текста не писала. Только само сообщение.'+
   (job.timing?.reopen?' С твоего последнего сообщения прошло '+job.timing.elapsed.replace(/\.$/,'')+'.':'');
 }
 function buildRequest(ctx,job){

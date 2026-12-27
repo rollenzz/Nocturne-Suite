@@ -65,13 +65,9 @@ export function prepareTurn(c,data,now=new Date()){
  const first=rows.findIndex(m=>m.role!=='system');
  if(first<0)return;
  const head=rows.slice(0,first).map(asText).join('\n');
- const personal=head.includes('[NOCTURNE:DIALOGUE]');
  const note=scheduleState(c,now).note;
  const hints=[];
  if(note)hints.push(note);
- if(personal){
-  hints.push('Вы обмениваетесь текстом. Физические ощущения и другие способы связи оставь за кадром, если она сама об этом не заговорила. Где она сейчас, ты знаешь только с её слов.');
- }
  const additions=hints.filter(h=>!head.includes(h));
  if(additions.length)rows.splice(first,0,{role:'system',content:additions.join(' ')});
  data.messages=rows;

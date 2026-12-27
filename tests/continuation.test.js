@@ -86,7 +86,6 @@ test('ordinary swipes, initial greeting and changed context are excluded',()=>{
 test('service turns state facts without directing tone',()=>{
  for(const prompt of [REQUEST,SWIPE_REQUEST]){
   assert.match(prompt,/ничего не написала/);
-  assert.match(prompt,/что сам сейчас захотел/);
   assert.doesNotMatch(prompt,/настроение|без вопроса|пропусти/);
  }
  assert.ok(REQUEST.startsWith('[NOCTURNE:FOLLOWUP]'));

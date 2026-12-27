@@ -7,7 +7,6 @@ import {suiteActive} from './scope.js';
 
 const minute=60000;
 const mark='[NOCTURNE:PRESENCE]';
-export const VOICE='Ты живой человек в этой переписке. Настроение, эмоции и реакция у тебя свои: они растут из твоего характера и из того, что между вами происходит, могут быть любыми и меняются. Разговор двигаешь и ты: можешь сам принести свою мысль, историю, затею или вопрос. Это мессенджер: пиши соразмерно её сообщению, на короткое или на прощание хватает пары слов. Отвечай на то, что она говорит сейчас, уже сыгранную шутку оставь в прошлом. Что она будет делать дальше, решает она. Пиши только само сообщение.';
 
 // Что произошло между её сообщениями: паузы и твои сообщения без ответа.
 // Реакция на сообщение тоже отклик. Шахматные автореплики не считаются.
@@ -69,9 +68,13 @@ export function applyPresence(c,data,now=Date.now(),report={}){
  const i=data.messages.findIndex(r=>r.role!=='system');
  if(i<1||data.messages.slice(0,i).some(r=>textOf(r).includes(mark)))return false;
  const frame=episode(c,end,now);
- const rows=data.messages.slice();
- rows.splice(i,0,{role:'system',content:[mark,VOICE,facts(frame)].filter(Boolean).join('\n')});
- data.messages=rows;
+ // Как думать и отвечать, описано в пресете. Расширение добавляет только факты.
+ const known=facts(frame);
+ if(known){
+  const rows=data.messages.slice();
+  rows.splice(i,0,{role:'system',content:mark+'\n'+known});
+  data.messages=rows;
+ }
  report.state='ordinary';
  return true;
 }
