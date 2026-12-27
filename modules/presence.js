@@ -3,6 +3,7 @@
 import {duration,parseTimestamp,REOPEN_MINUTES} from './time.js';
 import {enabled,info,savedEmoji} from './messenger-core.js';
 import {clean,DIALOGUE_MARKER} from './variation.js';
+import {compareInput} from './rhythm.js';
 import {suiteActive} from './scope.js';
 
 const minute=60000;
@@ -63,8 +64,9 @@ export function applyPresence(c,data,now=Date.now(),report={}){
  const tail=data.messages.findLast(r=>r.role==='user'||r.role==='assistant');
  if(!last?.is_user||last.is_system||tail?.role!=='user')return false;
  report.state='input';
- const body=clean(last.mes),incoming=textOf(tail);
- if(!body||/^\[NOCTURNE:/.test(incoming)||(incoming!==body&&!incoming.endsWith(': '+body)))return false;
+ const match=compareInput(last,tail);
+ report.match=match;
+ if(match!=='same'&&match!=='format')return false;
  const i=data.messages.findIndex(r=>r.role!=='system');
  if(i<1||data.messages.slice(0,i).some(r=>textOf(r).includes(mark)))return false;
  const frame=episode(c,end,now);

@@ -10,9 +10,14 @@ function opening(t){
 export function draftProfile(row){
  const drafts=[...new Set([...(Array.isArray(row.swipes)?row.swipes.slice(-12):[]),row.mes].map(clean).filter(x=>x&&x!=='...'))].slice(-5);
  const openings=drafts.map(opening).filter(Boolean);
- return {count:drafts.length,repeated:new Set(openings).size<openings.length};
+ // Distinct openings can still all hand the conversation back with
+ // a second, unsolicited question. Measure form only, never store texts.
+ const more=drafts.slice(-3).map(s=>s.replace(/\[(?:STICKER|REACT|REPLY):[^\]]+\]/gi,'').trim());
+ const questionTail=more.length>=2&&more.every(s=>/[.!?…]\s+[^.!?…]+\?+["»)]*$/u.test(s));
+ return {count:drafts.length,repeated:new Set(openings).size<openings.length,questionTail};
 }
 export function retryCue(d){
+ if(d?.questionTail)return 'В нескольких вариантах подряд после первой мысли шёл встречный вопрос. Если суть уже сказана, закончи на ней.';
  return d?.repeated?'Прошлые варианты этой реплики начинались одинаково. Зайди с другой стороны.':'';
 }
 

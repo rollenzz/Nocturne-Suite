@@ -191,3 +191,41 @@ test('only a pause crossing a shared work ending suggests asking, without treati
   assert.doesNotMatch(await run(variant),/по её графику закончилась работа/,variant);
  }
 });
+
+test('A direct address, an explanation and reopening take different paths through the real handlers',async t=>{
+ const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
+ ctx.chatId='test';setChatAllowed(ctx,true);
+ t.mock.method(Math,'random',()=>0.8);
+ for(const type of ['normal','swipe','regenerate'])for(const kind of ['opener','call','brief','open','flex','legacy']){
+  const now=Date.now(),sent=kind==='call'||kind==='flex'?ctx.characters[0].name+' ':kind==='brief'?'Почему?':'Расскажешь мне про свой день?';
+  const empty=kind==='opener';
+  const chat=[{is_user:true,mes:'ok',send_date:now-6000000},{is_user:false,mes:'ok',send_date:now-3960000}];
+  if(!empty)chat.push({is_user:true,mes:sent,send_date:now-1000});
+  ctx.chat=[...chat];
+  if(type!=='normal')ctx.chat.push({is_user:false,mes:'PRIVATE',swipes:['PRIVATE']});
+  emit('started',type,{},false);
+  if(type==='regenerate')ctx.chat.pop();
+  await hook(chat.map((m,index)=>({...m,index})),8000,()=>{},type);
+  const source=chat.map(m=>({role:m.is_user?'user':'assistant',content:m.mes}));
+  if(kind==='flex')source.at(-1).content+='EXTRA';
+  const d={prompt:[{role:'system',content:kind==='legacy'?'Other':'[NOCTURNE:DIALOGUE]'},...source]};
+  emit('after',d,false);
+  const api={messages:d.prompt,type,model:'gemini-3.6-flash',chat_completion_source:'vertexai'};
+  emit('request',api);
+  const text=JSON.stringify(api.messages);
+  assert.doesNotMatch(text,/PRIVATE/);
+  if(empty){
+   assert.match(api.messages.at(-1).content,/^\[NOCTURNE:REOPEN\].*1 ч\. 6 мин.*со своей стороны/);
+   assert.doesNotMatch(api.messages.at(-1).content,/пока ничего|нет вестей/);
+  }else assert.equal(api.messages.at(-1).content,source.at(-1).content);
+  assert.equal(text.split('[NOCTURNE:TURN]').length-1,empty||kind==='legacy'?0:1);
+  const id=chat.length,answer='Это полный ответ. Вторая фраза тоже останется.';
+  ctx.chat[id]={is_user:false,swipe_id:0,mes:answer,extra:{}};
+  emit('received',id,type);emit('end');
+  const receipt=ctx.chat[id].extra.nocturne_context;
+  assert.equal(ctx.chat[id].mes,answer);
+  if(empty)assert.equal(receipt.state,'opener');
+  else if(kind==='legacy')assert.equal(receipt.state,'preset');
+  else assert.equal(receipt.format,kind);
+ }
+});

@@ -1,3 +1,4 @@
+import {directFormat,attachFormat} from './modules/rhythm.js';
 import {applyPresence} from './modules/presence.js';
 import {initChess,staleChessComment} from './modules/chess.js';
 import {initMessenger} from './modules/messenger.js';
@@ -8,7 +9,7 @@ import {placeCurrentBlocks} from './modules/gemini.js';
 import {suiteActive,chatIdentity,scopeRevision,filterMemoryLore} from './modules/scope.js';
 import {initMusic,applyMusic,clearMusic} from './modules/music.js';
 import {initTheme,refreshTheme} from './modules/theme.js';
-import {applyContinuation,clearContinuation,beginContinuation,finalizeContinuation,verifyContinuation} from './modules/continuation.js';
+import {applyContinuation,clearContinuation,beginContinuation,finalizeContinuation,verifyContinuation,verifiedOpener} from './modules/continuation.js';
 import {applyStickers,clearStickers} from './modules/stickers.js';
 import {applyCalendar,clearCalendar,scheduleState} from './modules/calendar.js';
 import { DEFAULT_TIME, REOPEN_MINUTES, buildTimeContext, attachDays, localParts } from './modules/time.js';
@@ -117,12 +118,21 @@ function init(){
         const step=(name,fn)=>{try{fn();return true;}catch(e){console.warn('[Nocturne] '+name+' skipped:',e);return false;}};
         step('Think prefix',()=>protectFlash(context(),data));
         step('Turn',()=>prepareTurn(context(),data));
-        step('Follow-up check',()=>verifyContinuation(context(),data));
+        let opened=false;
+        step('Follow-up check',()=>{opened=verifyContinuation(context(),data)&&verifiedOpener();});
         step('Reactions',()=>prepareMessenger(context(),data));
         step('Prefix panel',()=>showPrefix(context(),document.getElementById(PANEL)));
         step('Day tags',()=>{if(active(context()))trackDayTags(attachDays(context(),data));});
         const report={};
         const noted=step('Presence',()=>applyPresence(context(),data,Date.now(),report));
+        step('Turn format',()=>{
+            if(opened){report.state='opener';return;}
+            if(!noted||!report.match||report.match==='service')return;
+            const c=context(),end=c.chat.length-(data.type==='swipe'?1:0);
+            const tail=data.messages.findLast(r=>r.role==='user'||r.role==='assistant');
+            const kind=directFormat(c,c.chat[end-1],tail,report.match);
+            if(kind&&attachFormat(data,data.messages.findIndex(r=>r.role!=='system'),kind))report.format=kind;
+        });
         step('Receipt',()=>trackContext(context(),noted?report:null));
     });
     on('MESSAGE_RECEIVED',(i,type)=>{

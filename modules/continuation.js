@@ -1,4 +1,5 @@
-import {episode} from './presence.js';
+import {opener} from './rhythm.js';
+import {episode,dialogueHead} from './presence.js';
 import {feedback} from './messenger-core.js';
 import {parseTimestamp} from './time.js';
 import {scheduleState} from './calendar.js';
@@ -7,7 +8,7 @@ import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Empty Send and regeneration of its reply share a virtual user turn.
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
-// Служебный ход сообщает факты и передаёт ему очередь. Что и каким тоном писать, решает персонаж.
+// Общий формат. При сборке Evening после паузы получает отдельный ход для инициативы.
 export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Следующее сообщение пишешь ты. Только само сообщение.';
 export const REOPEN_REQUEST='[NOCTURNE:REOPEN] Она тебе пока ничего не написала. Был перерыв, пишешь первым ты. Только само сообщение.';
 export const AWAY='От неё давно нет вестей.';
@@ -138,6 +139,10 @@ export function finalizeContinuation(ctx,data,dryRun=false){
   job=null;diagnostic='Другой вариант обычного ответа.';
   return false;
  }
+ if(job.timing?.reopen&&!job.feedback&&dialogueHead(data.prompt)){
+  job.request=opener(silenceFacts(ctx,job),retryCue(job.drafts));
+  job.opener=true;
+ }
  data.prompt=[...data.prompt,{role:'user',content:job.request}];
  job.applied=true;
  diagnostic=labels[job.mode]+': служебный ход добавлен в конец запроса.'+job.pause;
@@ -152,4 +157,5 @@ export function verifyContinuation(ctx,data){
  diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Проанализировано черновиков: '+job.drafts.count+'. Предыдущая реплика: '+anchorStatus(messages,job.anchor)+'.'+job.pause:': итоговый пользовательский ход не подтверждён в клиентском запросе.');
  return verified;
 }
+export function verifiedOpener(){return !!(job?.opener&&job.verified);}
 export function followupDiagnostic(){return diagnostic;}

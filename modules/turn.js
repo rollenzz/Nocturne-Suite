@@ -30,6 +30,7 @@ let pending=null;
 // text, message excerpts, mood labels, model output or attachment identifiers.
 export const release=VERSION;
 const states={
+ opener:'новый разговор',
  ordinary:'обычный ответ',
  input:'текст в запросе изменён',
  preset:'блок диалога не найден',
@@ -38,13 +39,11 @@ const states={
 export function trackContext(c,report){
  if(!pending||pending.id!==chatIdentity(c)||pending.rev!==scopeRevision())return;
  const prev=c.chat[pending.index-1];
- if(!prev?.is_user||prev.is_system)return;
+ if(!prev||prev.is_system||(!prev.is_user&&report?.state!=='opener'))return;
  const state=Object.hasOwn(states,report?.state)?report.state:'skipped';
  pending.receipt={version:release,state};
- if(state==='focused'){
-  pending.receipt.folded=Math.max(0,Math.min(8,Number(report.folded)||0));
-  pending.receipt.photo=report.photo===true;
- }
+ if(['call','brief','open','flex'].includes(report?.format))pending.receipt.format=report.format;
+ if(['format','prefix','suffix','parts','other'].includes(report?.match))pending.receipt.match=report.match;
 }
 export function contextLine(c){
  const m=c.chat?.at(-1);
@@ -53,6 +52,8 @@ export function contextLine(c){
  const t=m.swipe_info?.[slot]?.extra?.nocturne_context??m.extra?.nocturne_context;
  if(!t||t.slot!==slot||t.version!==release||!Object.hasOwn(states,t.state))return '';
  const parts=['Вариант '+(slot+1),states[t.state]];
+ const formats={call:'оклик',brief:'короткая входящая',open:'свободная длина',flex:'по смыслу'};
+ if(Object.hasOwn(formats,t.format))parts.push(formats[t.format]);
  return parts.join(' · ');
 }
 export function trackDayTags(count){if(pending)pending.days=count||0;}
