@@ -116,6 +116,8 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, reacted
         const userGap = valid(lastUser) ? now - lastUser.ms : null;
         followup = {
             reopen: gap >= REOPEN_MINUTES * MIN,
+            // «Пропала» считается от её сообщения и тем же порогом, что долгий перерыв в истории.
+            away: userGap !== null && userGap >= Math.max(1, Number(cfg.gapHours) || 3) * HOUR,
             elapsed: duration(gap),
             sinceUser: userGap === null ? null : duration(userGap),
             staleUser: userGap !== null && userGap >= REOPEN_MINUTES * MIN,

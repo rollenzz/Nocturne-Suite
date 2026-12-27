@@ -1,5 +1,4 @@
 import {episode} from './presence.js';
-import {occasion,OCCASIONS} from './initiative.js';
 import {feedback} from './messenger-core.js';
 import {parseTimestamp} from './time.js';
 import {scheduleState} from './calendar.js';
@@ -9,7 +8,10 @@ import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
 // Служебный ход сообщает факты и передаёт ему очередь. Что и каким тоном писать, решает персонаж.
-export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала, это обычное дело и не тема для сообщения. Напиши то, что сам сейчас захотел бы, чтобы ей было что подхватить. Это мессенджер, хватает одной-трёх фраз. Уже сыгранную шутку оставь в прошлом. Только само сообщение.';
+export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Напиши то, что сам сейчас захотел бы добавить к вашему разговору: по-прежнему о нём и о вас. Это мессенджер, хватает пары слов. Уже сыгранную шутку оставь в прошлом. Только само сообщение.';
+// REOPEN — любой перерыв в разговоре. Беспокойство уместно только когда от неё давно нет вестей (AWAY).
+export const REOPEN_REQUEST='[NOCTURNE:REOPEN] Она тебе пока ничего не написала. Был перерыв, и ты пишешь первым, потому что она тебе не безразлична. Что было у неё на душе, когда вы расстались, ты помнишь. Это мессенджер, хватает пары живых фраз. Только само сообщение.';
+export const AWAY='От неё давно нет вестей. Близкому человеку естественно это заметить и спросить, всё ли в порядке, смотря по тому, как вы расстались и который сейчас час. Если уже спрашивал, не повторяйся.';
 export const SWIPE_REQUEST=REQUEST.replace('FOLLOWUP','RESWIPE');
 
 function silenceFacts(ctx,job){
@@ -20,7 +22,6 @@ function silenceFacts(ctx,job){
   t?'После твоего последнего сообщения прошло '+t.elapsed.replace(/\.$/,'')+'.':'',
   t?.sinceUser?'После её последнего сообщения прошло '+t.sinceUser.replace(/\.$/,'')+'.':'',
   e.count>1?'Твоих сообщений подряд без её ответа: '+e.count+'.':'',
-  t?.reopen?'Это уже после паузы, ты пишешь первым.':'',
   t?.reopen&&workEnd&&before&&before<workEnd&&Date.now()-workEnd<=3*3600000?'За это время по её графику закончилась работа.':''
  ].filter(Boolean).join(' ');
 }
@@ -32,8 +33,8 @@ function reactionRequest(job){
 }
 function buildRequest(ctx,job){
  if(job.feedback)return reactionRequest(job);
- const base=job.timing?.reopen?REQUEST.replace('FOLLOWUP','REOPEN'):job.mode==='normal'?REQUEST:SWIPE_REQUEST;
- return [base,occasion(job.turn),silenceFacts(ctx,job),retryCue(job.drafts)].filter(Boolean).join(' ');
+ const base=job.timing?.reopen?REOPEN_REQUEST:job.mode==='normal'?REQUEST:SWIPE_REQUEST;
+ return [base,job.timing?.away?AWAY:'',silenceFacts(ctx,job),retryCue(job.drafts)].filter(Boolean).join(' ');
 }
 function textPart(message){
  const c=message?.content;
@@ -99,7 +100,6 @@ export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
   id,revision:scopeRevision(),mode,length:ctx.chat.length-(deleted?1:0),
   tail:deleted?previous:last,prior:mode==='swipe'?previous:null,
   drafts:mode==='normal'?{count:0}:draftProfile(last),
-  turn:mode==='swipe'?ctx.chat.length+(last.swipes?.length||0):Math.floor(Math.random()*OCCASIONS.length),
   armed:false,applied:false,checked:false,request:'',
  };
  diagnostic=labels[mode]+': ожидаю сборку запроса.';
