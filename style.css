@@ -776,14 +776,14 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 @media (pointer:coarse){
  #chat.noc-messenger .mes_text:not(:has(textarea)){user-select:none;-webkit-user-select:none}
 }
-#chat.noc-messenger .mes_text.noc-pulling{transition:none!important;overflow:visible!important}
-#chat.noc-messenger .mes_text.noc-pulling::after{
+#chat.noc-messenger :is(.mes_text,.noc-part).noc-pulling{transition:none!important;overflow:visible!important}
+#chat.noc-messenger :is(.mes_text,.noc-part).noc-pulling::after{
  content:'↩';display:grid;place-items:center;position:absolute;left:calc(100% + 6px);top:calc(50% - 15px);
  width:30px;height:30px;line-height:1;font-size:19px;border-radius:50%;background:#464449;color:white;opacity:.5;
  pointer-events:none;transition:opacity .12s,background .12s;
 }
-#chat.noc-messenger .mes_text.noc-armed::after{opacity:1;background:#953d49}
-#chat.noc-messenger .noc-jump .mes_text{outline:2px solid #ee9b9f!important;outline-offset:2px}
+#chat.noc-messenger :is(.mes_text,.noc-part).noc-armed::after{opacity:1;background:#953d49}
+#chat.noc-messenger .noc-jump .mes_text,#chat.noc-messenger .noc-part.noc-jump{outline:2px solid #ee9b9f!important;outline-offset:2px}
 #chat.noc-messenger .noc-message-time{order:3}
 #chat.noc-messenger .noc-chips{
  display:flex;align-items:center;gap:4px;padding:0 6px;order:2;z-index:1;margin:-4px 0 0;
@@ -827,7 +827,7 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
  @keyframes noc-pop{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}
 }
 @media(prefers-reduced-motion:reduce){
- #chat.noc-messenger .mes_text{transition:none!important}
+ #chat.noc-messenger :is(.mes_text,.noc-part){transition:none!important}
 }
 #chat.noc-messenger .mes:not(.last_mes):has(>.noc-react-only):not(.noc-swipe-docked){display:none!important}
 #nocturne-appearance select[data-theme-key="quickEmoji"]{font-size:18px;width:76px;min-height:34px}
@@ -992,9 +992,10 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 #chat.noc-ios .mes_text>.noc-part>p:last-child{margin-bottom:0!important}
 #chat.noc-ios .noc-part>.noc-sticker-render{display:flex!important;width:fit-content;max-width:100%;margin-top:6px}
 #chat.noc-ios .noc-part>.noc-sticker-render img{width:104px;height:104px;max-width:100%;object-fit:contain}
+#chat.noc-messenger .mes_text>.noc-part{
+ position:relative;translate:var(--noc-offset,0) 0;transition:translate .24s cubic-bezier(.15,.83,.34,1.14);
+}
 @media (prefers-reduced-motion:no-preference){
- #chat.noc-ios.noc-ios-motion .mes.noc-arriving>.mes_block:not(.slide)>.mes_text>.noc-part:not(:first-child){
-  animation:noc-rise 200ms ease-out 150ms backwards;
- }
- #chat.noc-ios.noc-ios-motion .mes.noc-arriving>.mes_block:not(.slide)>.mes_text>.noc-part:nth-child(3){animation-delay:305ms}
+ #chat.noc-ios.noc-ios-motion .mes_text>.noc-part.noc-waiting{display:none!important}
+ #chat.noc-ios.noc-ios-motion .mes_text>.noc-part.noc-reveal{animation:noc-rise 270ms ease-out backwards}
 }

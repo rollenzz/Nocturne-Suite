@@ -36,6 +36,21 @@ export function duration(ms) {
     const d = Math.floor(minutes / 1440), h = Math.floor(minutes % 1440 / 60), m = minutes % 60;
     return [d && `${d} дн.`, h && `${h} ч.`, m && `${m} мин.`].filter(Boolean).join(' ');
 }
+// These m-labels exist only on matched rows in the submitted request.
+// Keep same-day context precise even if no day boundary was crossed.
+export function recentTiming(refs,legacyParser,now=Date.now()){
+ const current=localParts(now);
+ const times=[];
+ for(const {m,label,i} of refs.slice(0,6)){
+  if(i===0&&!m.is_user)continue;
+  const ms=parseTimestamp(m.send_date,legacyParser);
+  if(ms===null||ms>now||now-ms>24*HOUR)continue;
+  const p=localParts(ms);
+  const when=(p.date===current.date?'':p.date+' ')+p.time;
+  times.push(label+' '+when+(now-ms>=10*MIN?' ('+duration(now-ms)+' назад)':''));
+ }
+ return times.length?'Время отправки, сейчас '+current.time+' ('+current.period+'). '+times.reverse().join(' · '):'';
+}
 const stamp = ms => { const p = localParts(ms); return `${p.date} ${p.time} (${p.weekday})`; };
 // Index by local civil date, not elapsed 24-hour periods. UTC arithmetic here
 // operates on the date components only, including across DST and year boundaries.
@@ -156,7 +171,7 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, reacted
         if(items.size)dates.push(date+' ('+relative+') — '+[...items].join(', '));
     }
     if(dates.length)lines.push('В прежних сообщениях относительные даты считаются от дня отправки. '+dates.join('. ')+'.');
-    lines.push('Прошлый план не становится делом сегодняшнего дня и не подтверждает, что оно состоялось. Различай, кто о чьих делах говорит. Из времени и паузы неизвестно, чем она занята и где находится. Оставь календарные сведения за кадром, если она о них не спрашивает.');
+    lines.push('Прошлый план не становится делом сегодняшнего дня и не подтверждает, что оно состоялось. Различай, кто о чьих делах говорит. «Сейчас» в истории относится к минуте отправки. Отдельно учитывай, когда произошло описанное событие. Давнее действие или самочувствие могло измениться. Пауза ничего не говорит о её занятиях и местонахождении. Оставь календарные сведения за кадром, если она о них не спрашивает.');
     lines.push('[/NOCTURNE TIME CONTEXT]');
     return { current:lines.join('\n'), markers, followup };
 }

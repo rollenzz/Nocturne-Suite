@@ -1,7 +1,7 @@
 import {directFormat,attachFormat} from './modules/rhythm.js';
 import {applyPresence} from './modules/presence.js';
 import {initChess,staleChessComment} from './modules/chess.js';
-import {initMessenger} from './modules/messenger.js';
+import {initMessenger,startDelivery} from './modules/messenger.js';
 import {feedback,prepareMessenger,finishMessenger} from './modules/messenger-core.js';
 import {finishTurn,prepareTurn,trackDayTags,cancelTurn,trackContext,contextLine,release} from './modules/turn.js';
 import {protectFlash,showPrefix} from './modules/flash-prefix.js';
@@ -139,7 +139,7 @@ function init(){
         try{finishTurn(context(),i,type);}catch{console.warn('[Nocturne] Reply format check skipped.');}
     });
     on('MESSAGE_RECEIVED',(i,type)=>{
-        try{finishMessenger(context(),i,type);}catch{console.warn('[Nocturne] Messenger skipped.');}
+        try{const c=context();if(finishMessenger(c,i,type))startDelivery(c.chat[i]);}catch{console.warn('[Nocturne] Messenger skipped.');}
     });
     initChess(on);
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'ended');});

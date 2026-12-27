@@ -1,7 +1,9 @@
 // Replies and manual reactions address exact variants. Delivered character
 // reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
-import {seriesGuide,readSeries,seriesSize} from './series.js';
+import {grounding} from './rhythm.js';
+import {recentTiming} from './time.js';
+import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
 import {DIALOGUE_MARKER} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 
@@ -85,9 +87,10 @@ export function pinVisibleReactions(c){
   if(m?.is_user&&!info(m)?.theirs)write(m,{theirs:emoji});
  }
 }
-export function linkReply(m,target){
+export function linkReply(m,target,part=null){
  if(m===target||!eligible(m)||!eligible(target)||!m.is_user)return false;
- write(m,{reply:identify(target)});
+ if(part!=null&&seriesText(target,info(target),part)==null)return false;
+ write(m,{reply:identify(target),replyPart:part});
  return true;
 }
 export function indexChat(chat){
@@ -102,10 +105,10 @@ export function indexChat(chat){
  for(const [id,emoji] of old)if(!hearts.has(id)&&chat[byId.get(id)]?.is_user)hearts.set(id,emoji);
  return {byId,hearts};
 }
-export function excerpt(m,n=100){
- return String(m?.mes??'').replace(/\[STICKER:[^\]\n]+\]/gi,'🖼 Стикер').replace(/\s+/gu,' ').trim().slice(0,n);
+export function excerpt(m,n=100,part=null){
+ return String(seriesText(m,info(m),part)??'').replace(/\[STICKER:[^\]\n]+\]/gi,'🖼 Стикер').replace(/\s+/gu,' ').trim().slice(0,n);
 }
-const normalize=s=>s.replace(/\s+/gu,' ').trim();
+const normalize=s=>s.replace(/[\u200B\u2060\uFEFF\u00AD]/gu,'').normalize('NFC').replace(/\s+/gu,' ').trim();
 const text=m=>typeof m.content==='string'?m.content:Array.isArray(m.content)?m.content.map(x=>x.text||'').join(' '):'';
 function prepend(row,s){
  if(typeof row.content==='string')return {...row,content:s+row.content};
@@ -132,7 +135,7 @@ function match(chat,end,rows){
  }
  return refs;
 }
-export function prepareMessenger(c,data){
+export function prepareMessenger(c,data,now=Date.now()){
  if(!modes.has(data?.type)||data.json_schema||c.mainApi!=='openai'||!enabled(c)||!Array.isArray(data.messages))return;
  pending=null;
  const rows=data.messages.slice(),first=rows.findIndex(r=>r.role!=='system');
@@ -143,10 +146,13 @@ export function prepareMessenger(c,data){
  if(!refs.length&&!allowSeries)return;
  const {byId,hearts}=indexChat(c.chat.slice(0,end));
  const meta=[];
+ const timeline=allowSeries&&recentTiming(refs,c.timestampToMoment,now);
+ if(timeline)meta.push(timeline);
  const incoming=feedback(c,end);
+ const latestMatched=refs[0]?.i===end-1;
  for(const {m,i,j,label} of refs){
   const v=info(m);
-  let prefix=label==='m1'?'':'['+label+'] ';
+  let prefix=label==='m1'&&latestMatched?'':'['+label+'] ';
   if(v){
    const size=allowSeries?seriesSize(m,v):1;
    if(size>1)meta.push(label+' — серия из '+size+' реплик за одну отправку');
@@ -156,11 +162,14 @@ export function prepareMessenger(c,data){
    const target=byId.get(v.reply);
    if(Number.isInteger(target)&&target<i){
     const ref=refs.find(r=>r.i===target);
-    if(ref)meta.push(label+' ↪ '+ref.label);
-    // A deliberate quote beyond the visible context stays untrusted user data.
-    else if(m.is_user&&i===end-1){
-     const old=c.chat[target];
-     prefix+='[Цитата из '+(old.is_user?'её':'твоего')+' старого сообщения: '+JSON.stringify(excerpt(old,360))+']\n';
+    const old=c.chat[target],part=v.replyPart;
+    const valid=part==null||seriesText(old,info(old),part)!=null;
+    if(valid&&ref)meta.push(label+' ↪ '+ref.label+(part==null?'':' (реплика '+(part+1)+' в серии)'));
+    // Only the chosen text belongs in the incoming user row. Never copy a
+    // quotation to system instructions or recover a rejected swipe.
+    if(valid&&m.is_user&&i===end-1&&(!ref||part!=null)){
+     const origin=part!=null?'Отвечает на твою реплику':'Цитата из '+(old.is_user?'её':'твоего')+' старого сообщения';
+     prefix+='['+origin+': '+JSON.stringify(excerpt(old,360,part))+']\n';
     }
    }
   }
@@ -168,11 +177,11 @@ export function prepareMessenger(c,data){
  }
  const last=refs[0];
  const instructions=last?[
-  '[NOC:MESSENGER] Обычно просто пиши текст. Метки [mN] принадлежат интерфейсу, не повторяй их. m1 — последнее сообщение '+(last.m.is_user?'собеседницы':'от тебя')+' без метки перед служебными данными. ↪ означает ответ на сообщение.',
+  '[NOC:MESSENGER] Обычно просто пиши текст. Метки [mN] принадлежат интерфейсу, не повторяй их. '+(latestMatched?'m1 — последнее сообщение '+(last.m.is_user?'собеседницы':'от тебя')+' без метки перед служебными данными. ':'')+'↪ означает ответ на сообщение.',
   ...meta,
   'Для формата Nocturne разрешены два необязательных действия отдельной строкой в конце. [REACT:mN:❤] ставит реакцию на её сообщение, [REPLY:mN] прикрепляет к тексту цитату более ранней реплики. Замени N её номером. Используй редко, когда хочется вернуться к конкретным словам или когда одной реакции достаточно вместо текста. Выбирай в своём характере из '+emojis.join(' ')+'.'
  ]:['[NOC:MESSENGER]'];
- if(allowSeries)instructions.push(seriesGuide);
+ if(allowSeries)instructions.push(grounding,seriesGuide);
  rows.splice(first,0,{role:'system',content:instructions.join('\n')});
  data.messages=rows;
  pending={id:chatIdentity(c),rev:scopeRevision(),end,mode:data.type,refs,allowSeries};

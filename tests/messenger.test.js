@@ -220,3 +220,63 @@ test('A series is visible to the model but counts as one attempt to reach the us
  cancelMessenger();
  assert.equal(episode(c,c.chat.length,Date.now()).count,1);
 });
+
+test('A reply picks one send of the visible variant, including its own paragraphs',()=>{
+ const c=setup(),d=request(c);
+ d.messages[0].content='[NOCTURNE:DIALOGUE]';
+ prepareMessenger(c,d);
+ const target=receive(c,'First\n[[BUBBLE]]\nSecond\n\nMiddle\n[[BUBBLE]]\nThird');
+ const m=message(true,'Why?');c.chat.push(m);
+ assert.equal(linkReply(m,target,3),false);
+ assert.equal(linkReply(m,target,1),true);
+ c.chat=JSON.parse(JSON.stringify(c.chat));
+ assert.equal(info(c.chat.at(-1)).replyPart,1);
+ for(const visible of [true,false]){
+  const req=request(c);
+  if(!visible)req.messages.splice(4,1);
+  prepareMessenger(c,req);
+  const last=req.messages.at(-1);
+  assert.equal(last.role,'user');
+  assert.match(last.content,/Second Middle.+\nWhy\?$/);
+  assert.doesNotMatch(last.content,/First|Third/);
+  const meta=req.messages.find(x=>x.content.includes('NOC:MESSENGER')).content;
+  assert.doesNotMatch(meta,/First|Second|Third/);
+  if(visible)assert.match(meta,/m1 ↪ m2 .*реплика 2/);
+ }
+ c.chat[3].mes='Different message';
+ const edited=request(c);
+ prepareMessenger(c,edited);
+ assert.equal(edited.messages.at(-1).content,'Why?');
+ assert.doesNotMatch(edited.messages[1].content,/m1 ↪ m2/);
+ cancelMessenger();
+});
+
+test('Hourly context follows the visible history, including on a later swipe',()=>{
+ const c=setup(),day=new Date(2026,1,1,23,30).getTime(),minute=60000;
+ const ages=[185,135,15];
+ c.chat.forEach((m,i)=>m.send_date=day-ages[i]*minute);
+ c.chat.push(message(false,'PRIVATE'));
+ const d=request(c,'swipe');d.messages[0].content='[NOCTURNE:DIALOGUE]';
+ const before=structuredClone(c.chat);
+ prepareMessenger(c,d,day);
+ const meta=d.messages[1].content;
+ assert.match(meta,/23:30 \(ночь\).*m3 20:25 \(3 ч. 5 мин. назад\).*m2 21:15.*m1 23:15/);
+ assert.doesNotMatch(JSON.stringify(d),/PRIVATE/);
+ assert.deepEqual(c.chat,before);
+ assert.equal(d.messages.at(-1).content,'C');
+ cancelMessenger();
+});
+test('Timing omits unknown or future dates and labels an older match when the input differs',()=>{
+ const c=setup(),d=request(c);
+ const now=new Date(2026,2,2,0,15).getTime();
+ c.chat[0].send_date=now+1000;c.chat[1].send_date=now-20*60000;c.chat[2].send_date=null;
+ d.messages[0].content='[NOCTURNE:DIALOGUE]';
+ d.messages[2].content='B\u200b';
+ d.messages[3].content='changed input';
+ prepareMessenger(c,d,now);
+ assert.match(d.messages[1].content,/m1 2026-03-01 23:55/);
+ assert.doesNotMatch(d.messages[1].content,/m2 00:|m1 — последнее/);
+ assert.equal(d.messages.at(-2).content,'[m1] B\u200b');
+ assert.equal(d.messages.at(-1).content,'changed input');
+ cancelMessenger();
+});

@@ -35,6 +35,16 @@ export function seriesSize(m,info){
  return paragraphs(m.mes.trim()).length===counts.reduce((a,b)=>a+b,0)?counts.length:1;
 }
 
+// Index into the selected variant only. Keep an invalidated quote unavailable
+// when an edit has changed the paragraph structure.
+export function seriesText(m,info,part){
+ if(part==null)return m?.mes;
+ const size=seriesSize(m,info);
+ if(size===1||!Number.isInteger(part)||part<0||part>=size)return null;
+ const start=info.series.slice(0,part).reduce((a,b)=>a+b,0);
+ return paragraphs(m.mes.trim()).slice(start,start+info.series[part]).join('\n\n');
+}
+
 // Move the already formatted paragraphs. No second Markdown pass or innerHTML.
 // Unsupported markup stays in the original single bubble, including on edit.
 export function renderSeries(box,m,info){
