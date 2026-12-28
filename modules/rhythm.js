@@ -1,6 +1,6 @@
 // Pick a turn format, never the character's words. No keyword dictionary,
 // recalled hidden examples, changes to sampling or cropping after delivery.
-import {clean,sameBody} from './variation.js';
+import {clean,sameBody,intentHead} from './variation.js';
 
 export const rhythmMark='[NOCTURNE:TURN]';
 const stripControls=s=>s.replace(/[\u200B\u2060\uFEFF\u00AD]/gu,'').normalize('NFC');
@@ -51,6 +51,15 @@ export function directFormat(c,m,tail,match){
  const name=c.characters?.[c.characterId]?.name;
  if(typeof name==='string'&&key(name)&&key(s)===key(name))return 'call';
  return shortInput(m)?'brief':'open';
+}
+// A preset can own the decision. Retain the verified name-only shortcut.
+// No semantic category is inferred or logged from the user's text.
+export function applyFormat(c,data,last,tail,match){
+ const kind=directFormat(c,last,tail,match);
+ if(!kind)return;
+ if(kind!=='call'&&intentHead(data.messages))return 'intent';
+ const first=data.messages.findIndex(r=>r.role!=='system');
+ if(attachFormat(data,first,kind,last))return kind;
 }
 export function attachFormat(data,first,kind,last){
  if(!Object.hasOwn(pace,kind)||first<1||data.messages.slice(0,first).some(r=>content(r).some(s=>s.includes(rhythmMark))))return false;

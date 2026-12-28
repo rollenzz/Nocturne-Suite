@@ -1,4 +1,4 @@
-import {directFormat,attachFormat} from './modules/rhythm.js';
+import {applyFormat} from './modules/rhythm.js';
 import {applyPresence} from './modules/presence.js';
 import {initChess,staleChessComment} from './modules/chess.js';
 import {initMessenger,startDelivery} from './modules/messenger.js';
@@ -128,8 +128,8 @@ function init(){
             if(!noted||!report.match||report.match==='service')return;
             const c=context(),end=c.chat.length-(data.type==='swipe'?1:0);
             const tail=data.messages.findLast(r=>r.role==='user'||r.role==='assistant');
-            const last=c.chat[end-1],kind=directFormat(c,last,tail,report.match);
-            if(kind&&attachFormat(data,data.messages.findIndex(r=>r.role!=='system'),kind,last))report.format=kind;
+            const kind=applyFormat(c,data,c.chat[end-1],tail,report.match);
+            if(kind)report.format=kind;
         });
         step('Reactions',()=>prepareMessenger(context(),data,Date.now(),opened));
         step('Prefix panel',()=>showPrefix(context(),document.getElementById(PANEL)));

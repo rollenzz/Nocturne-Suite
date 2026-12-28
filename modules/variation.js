@@ -47,7 +47,22 @@ export function retryCue(d){
 }
 
 export const DIALOGUE_MARKER='[NOCTURNE:DIALOGUE]';
+// Only a preset in the leading system section may opt into intent-based pacing.
+export const INTENT_MARKER='[NOCTURNE:INTENT]';
+export function intentHead(rows){
+ if(!Array.isArray(rows))return false;
+ for(const row of rows){
+  if(row?.role!=='system')break;
+  const parts=Array.isArray(row.content)?row.content:[{type:'text',text:row.content}];
+  if(parts.some(p=>p?.type==='text'&&typeof p.text==='string'&&p.text.includes(INTENT_MARKER)))return true;
+ }
+ return false;
+}
 export function attachCue(data,profile){
+ if(intentHead(data?.prompt)){
+  if(!profile||!(profile.repeated||profile.overlap||profile.questionTail||profile.extended))return false;
+  return insertInstruction(data,DIALOGUE_MARKER,'Варианты повторялись или затянулись. Если ей достаточно отклика, оставь его одного. Если она ждёт сути, сразу перейди к ней.');
+ }
  return insertInstruction(data,DIALOGUE_MARKER,retryCue(profile));
 }
 export function insertInstruction(data,marker,cue){

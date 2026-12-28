@@ -72,7 +72,7 @@ export function earlierThread(refs,opened,now,parse){
 
 // Offering a split is separate from recognising it at delivery time.
 // Never infer that a brief incoming message needs a brief explanation.
-export function dialoguePlan({input,previousSplit,refs,opened,retry,service}){
+export function dialoguePlan({input,previousSplit,refs,opened,retry,service,intent=false}){
  if(service&&!opened)return {};
  if(opened==='contact'||opened==='single')return {};
  if(opened)return {cue:initiative(refs,true),explore:!(refs.length>1&&refs.slice(0,2).every(r=>!r.m.is_user))};
@@ -87,6 +87,9 @@ export function dialoguePlan({input,previousSplit,refs,opened,retry,service}){
  const recent=refs.filter(r=>!r.m.is_user).slice(0,2);
  const expanded=recent.length===2&&recent.every(r=>developed(r.m.mes));
  const crowded=previousSplit||expanded||retry?.extended||retry?.questionTail;
+ // With an intent-aware preset, length may suppress optional formatting
+ // help but cannot ask for a personal story or decide the response size.
+ if(intent)return {explore,offerSplit:explore&&!crowded&&!retry?.repeated&&!retry?.overlap};
  // Do not invite a second topic when the character has been taking the floor.
  if(crowded)return {explore,cue:'Одна фраза может быть целым ответом. Если спросила о тебе, выбери то, что задело тебя самого, без отчёта обо всём подряд.'};
  const cue=initiative(refs);

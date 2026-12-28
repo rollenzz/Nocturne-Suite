@@ -6,7 +6,7 @@ import {recentTiming,parseTimestamp,localParts} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
 import {chooseLife,offerStamp} from './offstage.js';
 import {dialoguePlan,earlierThread} from './agency.js';
-import {DIALOGUE_MARKER,draftProfile,sameBody} from './variation.js';
+import {DIALOGUE_MARKER,draftProfile,sameBody,intentHead} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 
 export const emojis=Object.freeze(['❤','😏','😂','🥺','😭','💋','👍🏻','👎🏻','😡','😎']);
@@ -192,10 +192,11 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   const service=!tail||tail.role!=='user'||tail.tool_calls||tail.function_call||
    (Array.isArray(tail.content)&&tail.content.some(p=>p?.type!=='text'))||/^\s*\[NOCTURNE:/u.test(text(tail));
   const history=matched.filter(r=>r.m.extra?.nocturne_chess_turn?.source!=='chess_auto'&&!info(r.m)?.only);
-  const plan=dialoguePlan({input,opened,service,refs:latestMatched?history.slice(0,14):[],
+  const intent=intentHead(rows);
+  const plan=dialoguePlan({input,opened,service,intent,refs:latestMatched?history.slice(0,14):[],
    previousSplit:!!previous&&seriesSize(previous,info(previous))>1,
    retry:data.type==='swipe'&&c.chat[end]?draftProfile(c.chat[end]):null});
-  instructions.push(grounding);
+  if(!intent)instructions.push(grounding);
   if(plan.explore&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
    const parse=s=>parseTimestamp(s,c.timestampToMoment);
    const thread=latestMatched&&history[0]?.i===end-1&&earlierThread(history,opened,now,parse);
@@ -226,7 +227,9 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
    }
   }
   if(plan.cue)instructions.push(plan.cue);
-  if(plan.offerSplit)instructions.push(seriesGuide);
+  if(plan.offerSplit)instructions.push(intent
+   ?'Разделитель самостоятельных сообщений — [[BUBBLE]] на отдельной строке. Для одного отклика или завершения разговора он не нужен.'
+   :seriesGuide);
  }
  if(background)rows.splice(first,0,background);
  rows.splice(first,0,{role:'system',content:instructions.join('\n')});
