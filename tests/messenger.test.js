@@ -282,3 +282,20 @@ test('Timing omits unknown or future dates and labels an older match when the in
  assert.equal(d.messages.at(-1).content,'changed input');
  cancelMessenger();
 });
+
+test('Implicit series persist on the selected swipe with no text rewrite',()=>{
+ const c=setup(),d=request(c);
+ d.messages[0].content='[NOCTURNE:DIALOGUE] [NOCTURNE:INTENT]';
+ prepareMessenger(c,d);
+ const value='First.\n\nSecond.',m=receive(c,value);
+ assert.equal(m.mes,value);assert.equal(m.swipes[0],value);
+ assert.deepEqual(info(m).series,[1,1]);
+ assert.deepEqual(m.swipe_info[0].extra,m.extra);
+ const next=request(c,'swipe');next.messages[0].content=d.messages[0].content;
+ prepareMessenger(c,next);
+ m.swipe_id=1;m.swipes.push('Another.');m.mes=m.swipes[1];
+ m.swipe_info.push({extra:structuredClone(m.extra)});
+ finishMessenger(c,c.chat.length-1,'swipe');
+ assert.equal(info(m)?.series,undefined);
+ assert.deepEqual(m.swipe_info[0].extra.nocturne_messenger.series,[1,1]);
+});

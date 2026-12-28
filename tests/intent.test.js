@@ -62,8 +62,43 @@ test('Only leading system prompts can opt in, including multipart content',()=>{
 test('Repeated short drafts drop split suggestion without putting rejected text in request',()=>{
  const drafts=['Отлично, договорились. PRIVATE','Отлично, договорились. HIDDEN'];
  const mes='Спасибо за разговор, напишу как освобожусь.';
- assert.match(assemble(mes).system,/BUBBLE/);
+ assert.match(assemble(mes,{intent:false}).system,/BUBBLE/);
+ assert.doesNotMatch(assemble(mes).system,/BUBBLE/);
  const {system}=assemble(mes,{mode:'swipe',drafts});
  assert.match(system,/достаточно отклика/);
  assert.doesNotMatch(system,/BUBBLE|PRIVATE|HIDDEN/);
+});
+
+test('Preset status is independent of receipts and respects main order, role and triggers',async()=>{
+ const {rhythmStatus}=await import('../modules/turn.js');
+ const prompts=[DIALOGUE_MARKER,INTENT_MARKER].map((content,i)=>({identifier:String(i),role:'system',content}));
+ const order=prompts.map(p=>({identifier:p.identifier,enabled:true}));
+ const c={chatCompletionSettings:{prompts,prompt_order:[{character_id:100000,order:[]},{character_id:'100001',order}]}};
+ assert.match(rhythmStatus({}),/недоступны/);
+ assert.equal(rhythmStatus(c),'Включён в пресете');
+ order[1].enabled=false;
+ assert.match(rhythmStatus(c),/Проверь/);
+ order[1].enabled=true;prompts[1].role='user';
+ assert.match(rhythmStatus(c),/Проверь/);
+ prompts[1].role='system';prompts[1].injection_trigger=['swipe'];
+ assert.match(rhythmStatus(c),/Проверь/);
+ prompts[1].injection_trigger=[];order.unshift({identifier:'chatHistory',enabled:true});
+ assert.match(rhythmStatus(c),/Проверь/);
+ prompts.pop();assert.match(rhythmStatus(c),/нет блока/);
+});
+test('Switching providers records the new slot without applying Flash cleanup to other models',()=>{
+ const chat=[{is_user:true,mes:'Question'},{is_user:false,mes:'First'}];
+ const c={extensionSettings:{},characterId:0,characters:[{avatar:'test'}],chatId:'room',mainApi:'openai',chat,saveSettingsDebounced(){}};
+ setChatAllowed(c,true);
+ const m=chat[1],raw='[d1] Reply',extra={nocturne_context:{slot:0,version:'old'}};
+ for(const [provider,model] of [['deepseek','deepseek-v4-pro'],['makersuite','gemini-4-helium']]){
+  const request={type:'swipe',chat_completion_source:provider,model,messages:[{role:'system',content:DIALOGUE_MARKER},{role:'user',content:'Question'}]};
+  const orig=structuredClone(request);
+  prepareTurn(c,request);trackContext(c,{state:'ordinary',format:'intent'});
+  Object.assign(m,{swipe_id:1,mes:raw,extra:structuredClone(extra),swipe_info:[{extra},{extra:structuredClone(extra)}]});
+  finishTurn(c,1,'swipe');
+  assert.equal(m.mes,raw);assert.deepEqual(request,orig);
+  assert.match(contextLine(c),/Вариант 2 .*ритм по смыслу/);
+  assert.equal(m.swipe_info[0].extra.nocturne_context.version,'old');
+ }
 });

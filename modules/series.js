@@ -1,11 +1,25 @@
-// One generated variant, with optional, explicit sends. The model picks the
+// One generated variant, with explicit sends or opt-in plain paragraphs. The model picks the
 // boundaries. Persist only paragraph counts, never markup or duplicate text.
 export const seriesGuide='Только если после отправки возникла самостоятельная приписка вдогонку, отдели её строкой [[BUBBLE]].';
 
 const paragraphs=s=>s.split(/\r?\n(?:[ \t]*\r?\n)+/u);
 const marker=/^[ \t]*\[\[BUBBLE\]\][ \t]*\r?$/imu;
-export function readSeries(value){
- if(!marker.test(value))return {body:value};
+// The stored text stays byte-for-byte unchanged. Never guess a boundary
+// within a paragraph, a list, a quote, a code block or a service message.
+function chatParagraphs(body){
+ const blocks=paragraphs(body.trim());
+ if(blocks.length<2||blocks.length>4)return {body};
+ const sticker=/^\[STICKER:[^\]\r\n]+\]$/iu.test(blocks.at(-1).trim());
+ if(sticker)blocks.pop();
+ if(blocks.length<2||blocks.length>3)return {body};
+ const plain=blocks.map(s=>s.replace(/\s*\[STICKER:[^\]\r\n]+\]$/iu,''));
+ if(plain.some(s=>!s.trim()||/[\r\n`<>|]|\[\[|\]\(|^\s*(?:[#*>+~-]|\d+[.)]\s|\[)/u.test(s)))return {body};
+ const series=blocks.map(()=>1);
+ if(sticker)series[series.length-1]++;
+ return {body,series};
+}
+export function readSeries(value,allowParagraphs=false){
+ if(!marker.test(value))return allowParagraphs?chatParagraphs(value):{body:value};
  const groups=[''];
  let fence='';
  for(const line of value.split('\n')){
@@ -55,10 +69,12 @@ export function renderSeries(box,m,info){
   for(const part of wrapped)part.replaceWith(...part.childNodes);
  }
  if(!counts)return;
- const total=counts.reduce((a,b)=>a+b,0);
+ let total=counts.reduce((a,b)=>a+b,0);
  const nodes=[...box.childNodes];
  const blocks=nodes.filter(n=>n.nodeType!==3||n.textContent.trim());
  const sticker=blocks.at(-1)?.classList?.contains('noc-sticker-render')?blocks.pop():null;
+ // The sticker renderer can move a standalone sticker out of its last P.
+ if(sticker&&blocks.length===total-1&&counts.at(-1)>1&&/^\[STICKER:[^\]]+\]$/iu.test(paragraphs(m.mes.trim()).at(-1).trim()))total--;
  if(blocks.length!==total||blocks.some(n=>n.nodeName!=='P')){
   // Some display modes supply one plain text node rather than Markdown.
   if(sticker||blocks.length!==1||blocks[0].nodeType!==3||blocks[0].data.trim()!==m.mes.trim())return;

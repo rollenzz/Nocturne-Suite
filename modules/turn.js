@@ -1,6 +1,7 @@
 // Final Chat Completion boundary. Never promote free-form text into system instructions.
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 import {scheduleState} from './calendar.js';
+import {INTENT_MARKER,DIALOGUE_MARKER} from './variation.js';
 import {VERSION} from './version.js';
 
 const modes=new Set(['normal','regenerate','swipe']);
@@ -45,6 +46,21 @@ export function trackContext(c,report){
  if(['call','brief','open','intent','flex','contact','single'].includes(report?.format))pending.receipt.format=report.format;
  if(['format','prefix','suffix','parts','other'].includes(report?.match))pending.receipt.match=report.match;
 }
+// This is a settings check, independent of the selected swipe's receipt.
+// The global Chat Completion order is separate from the prompt definitions.
+export function rhythmStatus(c){
+ const cfg=c.chatCompletionSettings;
+ const prompts=cfg?.prompts;
+ const order=cfg?.prompt_order?.find?.(g=>String(g?.character_id)==='100001')?.order;
+ if(!Array.isArray(prompts)||!Array.isArray(order))return 'Настройки пресета недоступны';
+ const history=order.findIndex(r=>r?.identifier==='chatHistory'&&r.enabled);
+ const active=order.slice(0,history<0?order.length:history).filter(r=>r?.enabled).map(r=>prompts.find(p=>p?.identifier===r.identifier))
+  .filter(p=>p?.role==='system'&&p.injection_position!==1&&(!p.injection_trigger?.length||p.injection_trigger.includes('normal')));
+ const has=(list,tag)=>list.some(p=>typeof p?.content==='string'&&p.content.includes(tag));
+ if(!has(prompts,INTENT_MARKER))return 'В пресете нет блока ритма';
+ if(!has(active,INTENT_MARKER)||!has(active,DIALOGUE_MARKER))return 'Проверь блоки 05 и 06 в пресете';
+ return 'Включён в пресете';
+}
 export function contextLine(c){
  const m=c.chat?.at(-1);
  if(!m||m.is_user||m.is_system)return '';
@@ -60,11 +76,14 @@ export function trackDayTags(count){if(pending)pending.days=count||0;}
 export function cancelTurn(){pending=null;}
 export function prepareTurn(c,data,now=new Date()){
  pending=null;
- if(c.mainApi!=='openai'||!suiteActive(c)||!modes.has(data?.type)||!Array.isArray(data.messages)||data.json_schema||
-    !['vertexai','makersuite'].includes(data.chat_completion_source)||!/gemini[^\s/]*flash/i.test(data.model))return;
+ if(c.mainApi!=='openai'||!suiteActive(c)||!modes.has(data?.type)||!Array.isArray(data.messages)||data.json_schema)return;
+ const first=data.messages.findIndex(m=>m.role!=='system');
+ if(first<1)return;
+ const flash=['vertexai','makersuite'].includes(data.chat_completion_source)&&/gemini[^\s/]*flash/i.test(data.model);
+ // Receipts apply to all supported chat routes. Keep text cleanup Flash-only.
+ pending={id:chatIdentity(c),rev:scopeRevision(),index:c.chat.length-(data.type==='swipe'?1:0),mode:data.type,flash};
+ if(!flash)return;
  const rows=data.messages.map(cleanHistorical);
- const first=rows.findIndex(m=>m.role!=='system');
- if(first<0)return;
  const head=rows.slice(0,first).map(asText).join('\n');
  const note=scheduleState(c,now).note;
  const hints=[];
@@ -72,7 +91,6 @@ export function prepareTurn(c,data,now=new Date()){
  const additions=hints.filter(h=>!head.includes(h));
  if(additions.length)rows.splice(first,0,{role:'system',content:additions.join(' ')});
  data.messages=rows;
- pending={id:chatIdentity(c),rev:scopeRevision(),index:c.chat.length-(data.type==='swipe'?1:0),mode:data.type};
 }
 // A pasted quote, old selected swipe or user message must never be edited.
 // Restrict cleanup to the freshly completed model response for this request.
@@ -92,6 +110,7 @@ export function finishTurn(c,id,type){
    entry.extra.nocturne_context={...p.receipt,slot};
   }else if(entry.extra)delete entry.extra.nocturne_context;
  }
+ if(!p.flash)return false;
  const before=m.mes;
  let after=removeClockLines(before);
  // Only a prefix emitted for this request, on a fresh Flash reply.

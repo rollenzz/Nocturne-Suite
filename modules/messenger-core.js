@@ -184,7 +184,7 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   ...meta,
   'Для формата Nocturne разрешены два необязательных действия отдельной строкой в конце. [REACT:mN:❤] ставит реакцию на её сообщение, [REPLY:mN] прикрепляет к тексту цитату более ранней реплики. Замени N её номером. Используй редко, когда хочется вернуться к конкретным словам или когда одной реакции достаточно вместо текста. Выбирай в своём характере из '+emojis.join(' ')+'.'
  ]:['[NOC:MESSENGER]'];
- let background,offer;
+ let background,offer,allowParagraphs=false;
  if(allowSeries){
   const input=c.chat[end-1];
   const previous=c.chat.slice(Math.max(0,end-10),end).findLast(m=>eligible(m)&&!m.is_user);
@@ -193,6 +193,7 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
    (Array.isArray(tail.content)&&tail.content.some(p=>p?.type!=='text'))||/^\s*\[NOCTURNE:/u.test(text(tail));
   const history=matched.filter(r=>r.m.extra?.nocturne_chess_turn?.source!=='chess_auto'&&!info(r.m)?.only);
   const intent=intentHead(rows);
+  allowParagraphs=intent&&(!service||!!opened);
   const plan=dialoguePlan({input,opened,service,intent,refs:latestMatched?history.slice(0,14):[],
    previousSplit:!!previous&&seriesSize(previous,info(previous))>1,
    retry:data.type==='swipe'&&c.chat[end]?draftProfile(c.chat[end]):null});
@@ -227,14 +228,12 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
    }
   }
   if(plan.cue)instructions.push(plan.cue);
-  if(plan.offerSplit)instructions.push(intent
-   ?'Разделитель самостоятельных сообщений — [[BUBBLE]] на отдельной строке. Для одного отклика или завершения разговора он не нужен.'
-   :seriesGuide);
+  if(plan.offerSplit)instructions.push(seriesGuide);
  }
  if(background)rows.splice(first,0,background);
  rows.splice(first,0,{role:'system',content:instructions.join('\n')});
  data.messages=rows;
- pending={id:chatIdentity(c),rev:scopeRevision(),end,mode:data.type,refs,allowSeries,offer};
+ pending={id:chatIdentity(c),rev:scopeRevision(),end,mode:data.type,refs,allowSeries,allowParagraphs,offer};
 }
 function parse(value,refs,chat){
  let react,reply;
@@ -259,14 +258,14 @@ export function finishMessenger(c,id,type){
     (p.mode!==type&&!(p.mode==='regenerate'&&type==='normal')))return false;
  const before=m.mes,actions=p.refs.length?parse(before,p.refs,c.chat):{body:before};
  const {react,reply}=actions;
- const {body,series}=p.allowSeries?readSeries(actions.body):actions;
+ const {body,series}=p.allowSeries?readSeries(actions.body,p.allowParagraphs):actions;
  // A new swipe can inherit extra from the outgoing variant in Tavern.
  if(p.mode==='swipe'&&m.extra?.[key]){
   delete m.extra[key];
   const saved=m.swipe_info?.[m.swipe_id??0]?.extra;
   if(saved)delete saved[key];
  }
- if(body===before&&!react&&!reply){
+ if(body===before&&!react&&!reply&&!series){
   if(p.offer&&body&&body!=='...')write(m,{offer:offerStamp(m,p.offer)});
   return false;
  }

@@ -3,7 +3,7 @@ import {applyPresence} from './modules/presence.js';
 import {initChess,staleChessComment} from './modules/chess.js';
 import {initMessenger,startDelivery} from './modules/messenger.js';
 import {feedback,prepareMessenger,finishMessenger} from './modules/messenger-core.js';
-import {finishTurn,prepareTurn,trackDayTags,cancelTurn,trackContext,contextLine,release} from './modules/turn.js';
+import {finishTurn,prepareTurn,trackDayTags,cancelTurn,trackContext,contextLine,rhythmStatus,release} from './modules/turn.js';
 import {protectFlash,showPrefix} from './modules/flash-prefix.js';
 import {placeCurrentBlocks} from './modules/gemini.js';
 import {suiteActive,chatIdentity,scopeRevision,filterMemoryLore} from './modules/scope.js';
@@ -76,7 +76,8 @@ function refreshPanel() {
     el.querySelector('[data-noc="days"]').hidden=!on;
     const receipt=el.querySelector('[data-noc="receipt"]');
     const line=on?contextLine(c):'';
-    receipt.textContent=on?'Nocturne '+release+(line?' · '+line:''):'';
+    el.querySelector('[data-noc="rhythm"]').textContent=on?rhythmStatus(c):'';
+    receipt.textContent=on?'Nocturne '+release+' · '+(line||'Нет данных для текущей реплики'):'';
     if(!on)return;
     for(const n of [0,1,2]){
         const d=new Date(now);d.setDate(d.getDate()-n);
@@ -97,7 +98,9 @@ function mount() {
       <div>Сегодня <b data-day="0"></b></div>
       <div>Вчера <b data-day="1"></b></div>
       <div>Позавчера <b data-day="2"></b></div>
-    </div><small data-noc="schedule"></small><small data-noc="receipt" style="display:block;margin-top:.35rem"></small>
+    </div><small data-noc="schedule"></small>
+    <div class="noc-rhythm"><b>Ритм по смыслу</b><span data-noc="rhythm" role="status"></span></div>
+    <small data-noc="receipt" style="display:block;margin-top:.35rem"></small>
     <h3>Пустая отправка</h3><p>До ${REOPEN_MINUTES} минут собеседник может дописать мысль. После паузы он может начать новую тему. Если разговор ещё волнует его, настроение сохранится.</p>
     <small>Реакция на сообщение тоже считается откликом.</small></div></div></div>`;
     parent.append(el);
@@ -152,6 +155,7 @@ function init(){
     on('CONNECTION_PROFILE_LOADED',syncPrefix);
     on('CONNECTION_PROFILE_UPDATED',syncPrefix);
     on('SETTINGS_UPDATED',syncPrefix);
+    on('OAI_PRESET_CHANGED_AFTER',refreshPanel);
     document.addEventListener('input',e=>{if(e.target?.id==='start_reply_with')syncPrefix();});
     const mountMemory=()=>{if(document.querySelector('#nocturne-suite-settings .inline-drawer-content'))import('./modules/memory.js').then(m=>m.initMemory()).catch(e=>console.warn('[Nocturne] Memory module not loaded:',e));};
     mountMemory();on('APP_READY',mountMemory);

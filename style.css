@@ -969,6 +969,8 @@ body.noc-ios-active #rightSendForm>#mes_stop>i::before{content:none!important}
 #nocturne-dashboard #nocturne-memory-alpha [data-nm="progress"]{margin:6px 0 0}
 #nocturne-dashboard #nocturne-memory-alpha [data-nm="recent"]{margin:12px 0 5px!important}
 #nocturne-dashboard #nocturne-memory-alpha [data-nm="recent-info"]{margin:2px 0 14px}
+#nocturne-dashboard .noc-rhythm{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin:12px 0 6px;padding:11px 13px;border-radius:13px;background:#30292d;font-size:14px;line-height:1.35}
+#nocturne-dashboard .noc-rhythm span{color:#efc4c9;font-size:13px}
 #nocturne-dashboard .noc-days{margin:14px 0;border-radius:16px;overflow:hidden;background:#29262c}
 #nocturne-dashboard .noc-days>div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px;font-size:15px}
 #nocturne-dashboard .noc-days>div:first-child{background:linear-gradient(105deg,#482934,#602c39);color:#fff3ec}

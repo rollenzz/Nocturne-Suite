@@ -84,12 +84,11 @@ export function dialoguePlan({input,previousSplit,refs,opened,retry,service,inte
   return {explore:true};
  }
  const explore=!x?.nocturne_messenger?.reply;
+ // Plain paragraph boundaries are handled at delivery for these presets.
+ if(intent)return {explore};
  const recent=refs.filter(r=>!r.m.is_user).slice(0,2);
  const expanded=recent.length===2&&recent.every(r=>developed(r.m.mes));
  const crowded=previousSplit||expanded||retry?.extended||retry?.questionTail;
- // With an intent-aware preset, length may suppress optional formatting
- // help but cannot ask for a personal story or decide the response size.
- if(intent)return {explore,offerSplit:explore&&!crowded&&!retry?.repeated&&!retry?.overlap};
  // Do not invite a second topic when the character has been taking the floor.
  if(crowded)return {explore,cue:'Одна фраза может быть целым ответом. Если спросила о тебе, выбери то, что задело тебя самого, без отчёта обо всём подряд.'};
  const cue=initiative(refs);

@@ -61,7 +61,10 @@ export function intentHead(rows){
 export function attachCue(data,profile){
  if(intentHead(data?.prompt)){
   if(!profile||!(profile.repeated||profile.overlap||profile.questionTail||profile.extended))return false;
-  return insertInstruction(data,DIALOGUE_MARKER,'Варианты повторялись или затянулись. Если ей достаточно отклика, оставь его одного. Если она ждёт сути, сразу перейди к ней.');
+  const cue=profile.extended
+   ?'Если она не просила подробностей, оставь одну мысль, на которую ей захочется ответить. Прямой вопрос важнее вступления.'
+   :'Если ей достаточно отклика, оставь его одного. Пропусти вступление и оцени, нужна ли ей встречная просьба.';
+  return insertInstruction(data,DIALOGUE_MARKER,cue);
  }
  return insertInstruction(data,DIALOGUE_MARKER,retryCue(profile));
 }
