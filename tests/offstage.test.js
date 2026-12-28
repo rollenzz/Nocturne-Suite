@@ -378,3 +378,23 @@ test('Conditional support survives a decorated input and media, never a service 
   cancelMessenger();
  }
 });
+
+test('Expressive turns leave out spare topics, without blocking questions, labels or media',()=>{
+ const c=build();
+ setNight(c,true);
+ for(const mes of ['Вот это да 😯😯😯','Серьёзно?!?','Как красиво 😍😍😍']){
+  c.chat[2].mes=mes;
+  const rows=intentRequest(c);
+  assert.doesNotMatch(JSON.stringify(rows),/просит поболтать|NOCTURNE:FICTION|ритм ночной/);
+  assert.match(rows.at(-2).content,/Если смысл другой/);
+  assert.match(rows.at(-2).content,/вопрос или просьба важнее/);
+  assert.equal(rows.at(-1).content,mes);
+  cancelMessenger();
+ }
+ c.chat[2].mes='Какое дело ты задумал???';
+ assert.equal(block(intentRequest(c)).length,1);
+ cancelMessenger();
+ c.chat[2].mes='Давай пообщаемся';
+ assert.match(JSON.stringify(intentRequest(c)),/просит поболтать/);
+ cancelMessenger();
+});

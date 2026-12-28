@@ -134,7 +134,7 @@ function init(){
             const kind=applyFormat(c,data,c.chat[end-1],tail,report.match);
             if(kind)report.format=kind;
         });
-        step('Reactions',()=>prepareMessenger(context(),data,Date.now(),opened));
+        step('Reactions',()=>{report.near=prepareMessenger(context(),data,Date.now(),opened);});
         step('Prefix panel',()=>showPrefix(context(),document.getElementById(PANEL)));
         step('Day tags',()=>{if(active(context()))trackDayTags(attachDays(context(),data));});
         step('Receipt',()=>trackContext(context(),noted?report:null));

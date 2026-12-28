@@ -94,8 +94,8 @@ test('Late time and the character’s own prior advice cannot imply a wish to en
  for(const user of [true,false]){
   const r=buildTimeContext([msg(true,late-1800000),msg(false,late-1200000),msg(user,late-60000)],{now:late});
   assert.match(r.current,/23:50/);
-  assert.match(r.current,/актуальный повод с её стороны/);
-  assert.match(r.current,/просит или вы так договорились/);
-  assert.match(r.current,/Твой прошлый совет таким поводом не служит/);
+  assert.match(r.current,/её намерение или ваша договорённость/);
+  assert.match(r.current,/Предыдущий совет персонажа не означает/);
+  assert.doesNotMatch(r.current,/лечь спать|засыпай/);
  }
 });

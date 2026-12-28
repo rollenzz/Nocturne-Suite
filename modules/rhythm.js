@@ -29,9 +29,21 @@ export function compareInput(m,row){
 
 // The same boundary applies to a single reply, a series and a later opener.
 export const grounding='Доверяй её словам о себе. Деталь рассказа, эмодзи и твои догадки не подтверждают её самочувствие или потребности. Учитывай, сколько прошло времени с описанного события. Если она уже ответила и сменила тему, вопрос закрыт. Советы и проверки оставь для просьбы или явной опасности.';
-// Sharing a feeling is itself a complete conversational turn. No sentiment
-// classification, trigger words, or assumption about the reason for tears.
-export const sharedFeeling='Когда она делится тем, что её тронуло или расстроило, побудь с ней в этом. Можно разделить её нежность к детали, приласкать словами или самому растрогаться. Не одёргивай её за чувства и не торопи успокоиться. Если она продолжает делиться после твоего совета, оставь совет в прошлом. На самом тёплом отклике можно закончить всю отправку без указаний и прощания. Если она просит о помощи или есть опасность, помоги по существу.';
+// Emphasis changes which optional material we bring into a turn. It never
+// labels an emotion or tells the character what the user is feeling.
+export function expressiveTurn(m){
+ const s=clean(m?.mes);
+ return /(?:\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}\s]*){3}|[!?！？]{3}/u.test(s);
+}
+// Static, bounded guidance. No user text or past drafts in the system role.
+// Optimise for an ongoing exchange even when a previous reply tried to end it.
+export function responseFocus(emphasis){
+ const focus=emphasis
+  ?'Если она растрогана или грустит, побудь с ней. Ответь одной короткой нежной репликой о том, что вас тронуло. Это весь ответ, дальше её ход. Если смысл другой, следуй ему.'
+  :'Когда она делится чувствами, откликнись на то, что её тронуло. Приласкай словами, если ей грустно. На этом можно остановиться.';
+ return '[NOC:NOW — служебная подсказка, не слова собеседницы] '+focus+
+  ' Если она продолжает делиться, оставь совет в прошлом. Пусть чувствует сколько хочется, без указаний и прощания. Завершай разговор по её желанию или договорённости. Если она просит о помощи или есть опасность, помоги по существу. Её прямой вопрос или просьба важнее формы. [/NOC:NOW]';
+}
 const context='Смысл вопроса, просьба о подробностях, помощь и безопасность важнее длины.';
 const handoff='В игре и флирте оставь ей следующий ход сразу после своей реплики. Объяснение шутки и догадки о её реакции оставь при себе.';
 const brief='Если это только оклик, весь ответ — звук или слово. На короткую эмоциональную реакцию так же коротко отзовись. При прощании попрощайся.';

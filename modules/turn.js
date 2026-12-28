@@ -45,6 +45,7 @@ export function trackContext(c,report){
  if(!prev||prev.is_system||(!prev.is_user&&!['opener','followup','unverified'].includes(report?.state)))return;
  const state=Object.hasOwn(states,report?.state)?report.state:'skipped';
  pending.receipt={version:release,state};
+ if(report?.near===true)pending.receipt.near=true;
  if(state==='followup'&&['matched','unknown'].includes(report.anchor))pending.receipt.anchor=report.anchor;
  if(['call','brief','open','intent','flex','contact','single'].includes(report?.format))pending.receipt.format=report.format;
  if(['format','prefix','suffix','parts','other'].includes(report?.match))pending.receipt.match=report.match;
@@ -74,6 +75,7 @@ export function contextLine(c){
  if(t.state==='followup')parts.push(t.anchor==='matched'?'прошлый ответ найден':'прошлый ответ не сверён');
  const formats={intent:'ритм по смыслу',call:'оклик',brief:'короткая входящая',open:'свободная длина',flex:'по смыслу',contact:'приветствие',single:'одна реплика'};
  if(Object.hasOwn(formats,t.format))parts.push(formats[t.format]);
+ if(t.near)parts.push('подсказка рядом с репликой');
  return parts.join(' · ');
 }
 export function trackDayTags(count){if(pending)pending.days=count||0;}

@@ -300,3 +300,35 @@ test('A fast second send and its alternatives advance past the selected answer',
   assert.equal(receipt.anchor,'matched');
  }
 });
+
+test('The final cue stays next to the actual incoming turn across direct replies and alternative drafts',async()=>{
+ const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
+ ctx.chatId='test';setChatAllowed(ctx,true);
+ for(const type of ['normal','swipe','regenerate']){
+  const sent='Что за чудо!!!',now=Date.now();
+  const history=[{is_user:true,mes:'hi',send_date:now-5000},{is_user:false,mes:'hi',send_date:now-3000},{is_user:true,mes:sent,send_date:now-1000}];
+  ctx.chat=structuredClone(history);
+  if(type!=='normal')ctx.chat.push({is_user:false,mes:'UNSELECTED',swipes:['UNSELECTED']});
+  emit('started',type,{},false);
+  if(type==='regenerate')ctx.chat.pop();
+  await hook(history.map((m,index)=>({...m,index})),8000,()=>{},type);
+  const d={prompt:[{role:'system',content:'[NOCTURNE:DIALOGUE] [NOCTURNE:INTENT]'},
+   ...history.map(m=>({role:m.is_user?'user':'assistant',content:m.mes}))]};
+  d.prompt.at(-1).content='*'+sent+'*';
+  emit('after',d,false);
+  const api={messages:d.prompt,type,model:'gemini-3.7-flash',chat_completion_source:'vertexai'};
+  const before=structuredClone(ctx.chat);
+  emit('request',api);
+  assert.deepEqual(ctx.chat,before);
+  assert.deepEqual(api.messages.at(-1),{role:'user',content:'*'+sent+'*'});
+  assert.equal(api.messages.at(-2).role,'system');
+  assert.match(api.messages.at(-2).content,/одной короткой нежной репликой/);
+  assert.equal(JSON.stringify(api.messages).split('[NOC:NOW').length,2);
+  assert.doesNotMatch(JSON.stringify(api.messages),/UNSELECTED/);
+  const answer='A. B. C.';
+  ctx.chat[3]={is_user:false,mes:answer,swipe_id:0,extra:{}};
+  emit('received',3,type);emit('end');
+  assert.equal(ctx.chat[3].extra.nocturne_context.near,true);
+  assert.equal(ctx.chat[3].mes,answer);
+ }
+});

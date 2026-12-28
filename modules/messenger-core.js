@@ -1,7 +1,7 @@
 // Replies and manual reactions address exact variants. Delivered character
 // reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
-import {grounding,canReserve,sharedFeeling} from './rhythm.js';
+import {grounding,canReserve,expressiveTurn,responseFocus} from './rhythm.js';
 import {recentTiming,parseTimestamp,localParts} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
 import {chooseLife,offerStamp,nightContext,invitation} from './offstage.js';
@@ -184,13 +184,14 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   ...meta,
   'Для формата Nocturne разрешены два необязательных действия отдельной строкой в конце. [REACT:mN:❤] ставит реакцию на её сообщение, [REPLY:mN] прикрепляет к тексту цитату более ранней реплики. Замени N её номером. Используй редко, когда хочется вернуться к конкретным словам или когда одной реакции достаточно вместо текста. Выбирай в своём характере из '+emojis.join(' ')+'.'
  ]:['[NOC:MESSENGER]'];
- let background,offer,allowParagraphs=false;
+ let background,offer,allowParagraphs=false,near=false;
  if(allowSeries){
   const input=c.chat[end-1];
   const previous=c.chat.slice(Math.max(0,end-10),end).findLast(m=>eligible(m)&&!m.is_user);
   const tail=rows.findLast(r=>r.role==='user'||r.role==='assistant');
-  const service=!tail||tail.role!=='user'||tail.tool_calls||tail.function_call||
-   (Array.isArray(tail.content)&&tail.content.some(p=>p?.type!=='text'))||/^\s*\[NOCTURNE:/u.test(text(tail));
+  const direct=!opened&&input?.is_user&&!input.is_system&&tail?.role==='user'&&!tail.name?.startsWith('example_')&&
+    !tail.tool_calls&&!tail.function_call&&!/^\s*\[NOCTURNE:/u.test(text(tail));
+  const service=!direct||(Array.isArray(tail.content)&&tail.content.some(p=>p?.type!=='text'));
   const history=matched.filter(r=>r.m.extra?.nocturne_chess_turn?.source!=='chess_auto'&&!info(r.m)?.only);
   const intent=intentHead(rows);
   allowParagraphs=intent&&(!service||!!opened);
@@ -200,15 +201,17 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   if(!intent)instructions.push(grounding);
   // Without a second inference call only the speaking model can decide
   // whether the user is handing it the floor. Keep the spare idea conditional.
-  const reserve=intent&&!service&&!opened&&canReserve(c,input,tail);
-  const phase=plan.explore&&nightContext(c,now);
+  const emphasis=intent&&direct&&expressiveTurn(input);
+  // A direct question can still bring up a personal topic.
+  const spare=intent&&!service&&!emphasis&&canReserve(c,input,tail);
+  const phase=plan.explore&&!emphasis&&nightContext(c,now);
   if(phase)instructions.push(phase);
-  if((plan.explore||reserve)&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
+  if((plan.explore||spare)&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
    const parse=s=>parseTimestamp(s,c.timestampToMoment);
    const thread=latestMatched&&history[0]?.i===end-1&&earlierThread(history,opened,now,parse);
-   const flexible=!!(intent&&(reserve||opened));
+   const flexible=!!(intent&&(spare||opened));
    const life=!thread?.asked&&chooseLife(c,end,history,opened,now,data.type==='swipe',flexible);
-   const anchor=life?.ref||(!life&&thread?.src);
+   const anchor=life?.ref||(!life&&(!emphasis||thread?.asked)&&thread?.src);
    let label='';
    if(anchor){
     label=anchor.label;
@@ -238,18 +241,25 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
     plan.cue='Проверь свою реплику '+label+' и всё, что было после. '+(thread.asked?'Если речь об этом, сохрани непрерывность.':'Если дело до сих пор интересно обоим и что-то изменилось, можно поделиться переменой. Закрытое оставь в прошлом.')+' План сам по себе не означает результат.';
    }
   }
-  if(reserve&&(!plan.cue||offer))instructions.push(invitation);
+  if(spare&&(!plan.cue||offer))instructions.push(invitation);
   if(plan.cue)instructions.push(plan.cue);
   if(plan.offerSplit)instructions.push(seriesGuide);
-  // A real incoming turn may be decorated in transit or include a picture.
-  // Keep this conditional and separate from any claim about input alignment.
-  if(input?.is_user&&!input.is_system&&tail?.role==='user'&&!tail.tool_calls&&!tail.function_call&&
-    !/^\s*\[NOCTURNE:/u.test(text(tail)))instructions.push(sharedFeeling);
+  if(direct){
+   const cue=responseFocus(emphasis);
+   // Place a separate system row immediately before the real inbound row.
+   // Keep the latter last and untouched. Some adapters merge adjacent roles.
+   const j=rows.length-1;
+   if(intent&&tail===rows[j]&&rows.slice(first,j).some(r=>r.role==='assistant'&&!r.name?.startsWith('example_')&&!r.tool_calls)){
+    rows.splice(j,0,{role:'system',content:cue});
+    near=true;
+   }else instructions.push(cue);
+  }
  }
  if(background)rows.splice(first,0,background);
  rows.splice(first,0,{role:'system',content:instructions.join('\n')});
  data.messages=rows;
  pending={id:chatIdentity(c),rev:scopeRevision(),end,mode:data.type,refs,allowSeries,allowParagraphs,offer};
+ return near;
 }
 function parse(value,refs,chat){
  let react,reply;
