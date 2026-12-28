@@ -250,3 +250,115 @@ test('A new alternative can vary a tied idea without reviving or counting reject
  c.chat[2].mes='Тебя интересует подзорная труба?';
  assert.match(block(assemble(c,false,'swipe'))[0].content,/Желание номер 0/);
 });
+
+const fresh=['goal','today','whim','opinion','curiosity','closeness'].map((kind,i)=>({...motives[i],kind}));
+function intentRequest(c,mode='normal',tailOverride){
+ const history=mode==='swipe'?c.chat.slice(0,-1):c.chat;
+ const messages=[{role:'system',content:'[NOCTURNE:DIALOGUE] [NOCTURNE:INTENT]'},
+  ...history.filter(m=>!m.is_system).map(m=>({role:m.is_user?'user':'assistant',content:m.mes}))];
+ if(tailOverride)messages[messages.length-1]=tailOverride;
+ const data={type:mode,messages};
+ const before=structuredClone(c.chat);
+ prepareMessenger(c,data,now);
+ assert.deepEqual(c.chat,before);
+ assert.equal(data.messages.at(-1).content,messages.at(-1).content);
+ assert.ok(block(data.messages).length<=1);
+ return data.messages;
+}
+test('Six different motives are accepted in any order, partial migrations leave the old set intact',async()=>{
+ const c=build(),old=readLife(c);
+ let result=[...fresh.slice(0,5),fresh[0]],n=0;
+ c.generateRaw=async input=>{
+  n++;
+  assert.doesNotMatch(JSON.stringify(input),/PRIVATE|EXCLUDED|Желание номер/);
+  assert.match(input.systemPrompt,/curiosity/);
+  return JSON.stringify({motives:result});
+ };
+ await assert.rejects(changeLife(()=>c));
+ assert.deepEqual(readLife(c),old);
+ result=[...fresh].reverse();
+ await changeLife(()=>c);
+ assert.deepEqual(readLife(c).motives.map(m=>m.kind),result.map(m=>m.kind));
+ assert.equal(n,2);
+});
+test('Invitations without second-person pronouns work with the old deck and the new one',()=>{
+ for(const deck of [motives,fresh])for(const phrase of ['Поговорим?','И о чём теперь болтаем','Выбор темы оставляю за тобой.','Расскажи что-нибудь']){
+  const c=build();
+  c.chatMetadata[LIFE_KEY].motives=deck;
+  c.chat.at(-1).mes=phrase;
+  const rows=intentRequest(c);
+  const system=rows.filter(r=>r.role==='system').map(r=>r.content).join(' ');
+  assert.match(system,/просит поболтать/);
+  assert.match(system,/полностью пропусти/);
+  assert.doesNotMatch(system,/Желание номер/);
+  cancelMessenger();
+ }
+});
+test('No fallback on a bare call, reaction, file, quote, system, or tool turn',()=>{
+ for(const [text,extra,override] of [
+  ['Alex?!'],['❤️'],['ок'],['Узнаёшь меня',{media:[{}]}],['Смотри сюда',{file:{}}],
+  ['И что теперь',{nocturne_messenger:{reply:'key'}}],
+  ['Просто текст',{}, {role:'user',content:'[NOCTURNE:CHESS_TURN] service'}],
+  ['Просто текст',{}, {role:'user',content:'other',tool_calls:[]}]
+ ]){
+  const c=build();
+  Object.assign(c.chat.at(-1),{mes:text,extra});
+  const rows=intentRequest(c,'normal',override);
+  assert.doesNotMatch(JSON.stringify(rows),/просит поболтать|NOCTURNE:FICTION/);
+  cancelMessenger();
+ }
+});
+test('Swiping rotates through compatible options with no external calls or discarded text',()=>{
+ const c=build(),seen=new Set(),out={...message(false,'...'),swipes:[],swipe_info:[]};
+ c.chatMetadata[LIFE_KEY].motives=fresh;
+ c.chat.at(-1).mes='Тебе слово';
+ for(let i=0;i<8;i++){
+  const mode=i?'swipe':'normal';
+  const rows=intentRequest(c,mode);
+  assert.doesNotMatch(JSON.stringify(rows),/DRAFT/);
+  if(!i)c.chat.push(out);
+  out.mes='DRAFT '+i;out.swipe_id=i;
+  out.swipes.push(out.mes);out.swipe_info.push({extra:{}});
+  finishMessenger(c,3,mode);
+  const o=out.extra.nocturne_messenger.offer;
+  assert.equal(o.reserve,true);
+  assert.doesNotMatch(JSON.stringify(o),/DRAFT|Желание/);
+  const k=o.social??o.index;
+  assert.ok(!seen.has(k));seen.add(k);
+  assert.equal(offeredCount(c,readLife(c)),o.social?0:1);
+ }
+ assert.equal(seen.size,8);
+ // A possible idea is not a request to stop offering real openers.
+ assert.ok(chooseLife(c,4,[],true,now+hour));
+});
+test('Repeated subject loses priority but a direct follow-up still wins',()=>{
+ const c=build();
+ c.chat[2].mes='Выбери тему';
+ c.chat.push({...message(false,'...'),swipes:['Починю телескоп.','Проверю телескоп.'],swipe_info:[]});
+ assert.notEqual(chooseLife(c,3,[],false,now,true,true).offer.index,0);
+ c.chat[1].mes='Моя подзорная труба сломалась.';
+ c.chat[2].mes='Как твоя подзорная труба?';
+ const pick=chooseLife(c,3,[{m:c.chat[1],i:1}],false,now,true,true);
+ assert.equal(pick.offer.index,0);
+ assert.equal(pick.ref.i,1);
+ assert.ok(!pick.offer.reserve);
+});
+test('A common stem pair does not invent a prior story and yesterday’s whim does not restart itself',()=>{
+ const c=build();
+ c.chatMetadata[LIFE_KEY].created=now-80*hour;
+ c.chatMetadata[LIFE_KEY].motives=fresh.map((m,i)=>i===0?{...m,kind:'whim',want:'Есть подзорная труба',keys:['подзорная','телескоп','окуляр']}:i===2?{...m,kind:'goal'}:m);
+ c.chat=[message(true,'hello',60),message(false,'Моя подзорная труба',51),message(true,'OK',50)];
+ assert.notEqual(chooseLife(c,3,[{m:c.chat[1],i:1}],true,now)?.offer.index,0);
+ for(let i=0;i<7;i++)c.chat.push(message(false,'Подзорная труба',48-i));
+ c.chat.push(message(true,'Что ты задумал?'));
+ const history=c.chat.map((m,i)=>({i,m}));
+ const available=new Set();
+ const alts={swipe_info:[]};
+ c.chat.push(alts);
+ for(let i=0;i<8;i++){
+  const o=chooseLife(c,c.chat.length-1,history,false,now,true,true)?.offer;
+  if(o)available.add(o.index);
+  alts.swipe_info.push({extra:{nocturne_messenger:{offer:o}}});
+ }
+ assert.ok(available.has(0));
+});

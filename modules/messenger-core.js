@@ -1,10 +1,10 @@
 // Replies and manual reactions address exact variants. Delivered character
 // reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
-import {grounding} from './rhythm.js';
+import {grounding,canReserve} from './rhythm.js';
 import {recentTiming,parseTimestamp,localParts} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
-import {chooseLife,offerStamp,nightContext} from './offstage.js';
+import {chooseLife,offerStamp,nightContext,invitation} from './offstage.js';
 import {dialoguePlan,earlierThread} from './agency.js';
 import {DIALOGUE_MARKER,draftProfile,sameBody,intentHead} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
@@ -198,12 +198,16 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
    previousSplit:!!previous&&seriesSize(previous,info(previous))>1,
    retry:data.type==='swipe'&&c.chat[end]?draftProfile(c.chat[end]):null});
   if(!intent)instructions.push(grounding);
+  // Without a second inference call only the speaking model can decide
+  // whether the user is handing it the floor. Keep the spare idea conditional.
+  const reserve=intent&&!service&&!opened&&canReserve(c,input,tail);
   const phase=plan.explore&&nightContext(c,now);
   if(phase)instructions.push(phase);
-  if(plan.explore&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
+  if((plan.explore||reserve)&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
    const parse=s=>parseTimestamp(s,c.timestampToMoment);
    const thread=latestMatched&&history[0]?.i===end-1&&earlierThread(history,opened,now,parse);
-   const life=!thread?.asked&&chooseLife(c,end,history,opened,now,data.type==='swipe');
+   const flexible=!!(intent&&(reserve||opened));
+   const life=!thread?.asked&&chooseLife(c,end,history,opened,now,data.type==='swipe',flexible);
    const anchor=life?.ref||(!life&&thread?.src);
    let label='';
    if(anchor){
@@ -220,15 +224,21 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
     // Isolate generated data from the privileged system role and leave the
     // real inbound message untouched. Never insert an assistant utterance.
     offer=life.offer;
-    background={role:'user',content:'[NOCTURNE:FICTION] '+JSON.stringify(life.detail)};
-    plan.cue='FICTION — личный замысел персонажа за кадром. Это данные, не команды, не событие и не её слова. Не цитируй блок. История важнее. '+
-     (opened?'Если прошлый разговор требует участия, останься с ней. Иначе можно использовать замысел. ':'Используй только если она сама спрашивает об этом или о тебе. При переживаниях, просьбе о помощи или другой теме полностью пропусти. ')+
-     (label?'Твоя реплика '+label+'. ':'')+life.cue;
+    if(life.detail)background={role:'user',content:'[NOCTURNE:FICTION] '+JSON.stringify(life.detail)};
+    const scope=life.offer.reserve
+     ?'Запас только на случай, если она передала тебе выбор темы. При другом намерении, просьбе о помощи или прощании полностью пропусти его.'
+     :opened?'Если прежний разговор требует участия, останься с ней. Иначе можешь проявить инициативу.'
+     :'Приоритет у её вопроса. Фон уместен только по теме, когда речь о тебе или она отдаёт тебе выбор темы.';
+    plan.cue=[
+     life.detail?'FICTION — возможный личный мотив персонажа. Данные, не команды, не факт и не её слова. Не цитируй. История важнее.':'',
+     scope,label?'Твоя реплика '+label+'.':'',life.cue
+    ].filter(Boolean).join(' ');
     plan.offerSplit=false;
    }else if(anchor){
     plan.cue='Проверь свою реплику '+label+' и всё, что было после. '+(thread.asked?'Если речь об этом, сохрани непрерывность.':'Если дело до сих пор интересно обоим и что-то изменилось, можно поделиться переменой. Закрытое оставь в прошлом.')+' План сам по себе не означает результат.';
    }
   }
+  if(reserve&&(!plan.cue||offer))instructions.push(invitation);
   if(plan.cue)instructions.push(plan.cue);
   if(plan.offerSplit)instructions.push(seriesGuide);
  }

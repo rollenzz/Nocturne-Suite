@@ -39,17 +39,34 @@ const pace={
  flex:brief+' '+handoff
 };
 export const shortInput=m=>(clean(m?.mes).match(/[\p{L}\p{N}]+/gu)||[]).length<=3;
-export function directFormat(c,m,tail,match){
- if(match==='service'||m.extra?.media?.length||m.extra?.file||m.extra?.files?.length||
+function plainText(m,tail){
+ if(m.extra?.media?.length||m.extra?.file||m.extra?.files?.length||
    m.extra?.nocturne_messenger?.reply||tail.tool_calls||tail.function_call||
    (Array.isArray(tail.content)&&tail.content.some(p=>p?.type!=='text')))return null;
  const s=clean(m.mes);
- if(!s||s.startsWith('['))return null;
+ return s&&!s.startsWith('[')?s:null;
+}
+function nameOnly(c,s){
+ const name=c.characters?.[c.characterId]?.name;
+ return typeof name==='string'&&key(name)&&key(s)===key(name);
+}
+// No topic/keyword dictionary. The speaking model decides if the floor
+// has actually been passed. Exclude attachments and bare contact signals.
+export function canReserve(c,m,tail){
+ if(!m?.is_user||m.is_system||tail?.role!=='user')return false;
+ const s=plainText(m,tail);
+ if(!s||nameOnly(c,s))return false;
+ const words=s.match(/[\p{L}]+/gu)||[];
+ return words.length>=2||(words[0]?.length>=5&&/[?？]/u.test(s));
+}
+export function directFormat(c,m,tail,match){
+ if(match==='service')return null;
+ const s=plainText(m,tail);
+ if(!s)return null;
  // Only exact alignment can assert that this is a bare address. Unmatched
  // messages receive the conditional form, without any inferred user intent.
  if(match!=='same'&&match!=='format')return 'flex';
- const name=c.characters?.[c.characterId]?.name;
- if(typeof name==='string'&&key(name)&&key(s)===key(name))return 'call';
+ if(nameOnly(c,s))return 'call';
  return shortInput(m)?'brief':'open';
 }
 // A preset can own the decision. Retain the verified name-only shortcut.

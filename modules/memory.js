@@ -1,5 +1,5 @@
 import {autoState,renewIfDue,setAuto,setNight} from './life-refresh.js';
-import {changeLife,readLife,LIFE_KEY,offeredCount} from './offstage.js';
+import {changeLife,readLife,LIFE_KEY,offeredCount,kinds} from './offstage.js';
 import {enabled as messengerEnabled} from './messenger-core.js';
 import {suiteActive,scopeRevision,chatIdentity,chatAllowed,globallyEnabled,setChatAllowed,setGlobalEnabled} from './scope.js';
 import {mountTheme,refreshTheme} from './theme.js';
@@ -75,7 +75,7 @@ function refreshLife(ctx,sc){
   const preview=$('life-preview');
   preview.hidden=!deck;
   if(!deck)preview.open=false;
-  const text=deck?deck.motives.map(item=>item.want+' '+item.tension).join('\n\n'):'';
+  const text=deck?deck.motives.map(item=>kinds[item.kind]+'\n'+item.want+' '+item.tension).join('\n\n'):'';
   if($('life-text').textContent!==text)$('life-text').textContent=text;
 }
 async function editLife(remove){
@@ -328,7 +328,7 @@ export function initMemory(){
   <div data-nm="drafts"></div>
   <button type="button" class="menu_button" data-nm="save" disabled>Сохранить выбранные воспоминания</button><button type="button" class="menu_button" data-nm="discard" disabled>Отменить черновик</button>
   <details><summary>За кадром</summary>
-  <p>Личные затеи, спорные взгляды и желания персонажа. Их можно оставить в секрете до разговора.</p>
+  <p>Интересы, желания и поводы для разговора. Когда отдаёшь персонажу выбор темы, у него есть запас идей. Счётчик показывает, сколько разных мотивов видела модель в выбранных вариантах. Она может их пропустить.</p>
   <small>Один платный запрос к активной модели по имени, описанию и характеру из карточки. Переписку в этот запрос Nocturne не добавляет. Набор хранится в метаданных чата и входит в экспорт.</small>
   <p><small data-nm="life-state" role="status"></small></p>
   <button type="button" class="menu_button" data-nm="life-create">Создать мотивы</button>
