@@ -4,7 +4,7 @@
 import {grounding} from './rhythm.js';
 import {recentTiming,parseTimestamp,localParts} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
-import {chooseLife,offerStamp} from './offstage.js';
+import {chooseLife,offerStamp,nightContext} from './offstage.js';
 import {dialoguePlan,earlierThread} from './agency.js';
 import {DIALOGUE_MARKER,draftProfile,sameBody,intentHead} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
@@ -198,10 +198,12 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
    previousSplit:!!previous&&seriesSize(previous,info(previous))>1,
    retry:data.type==='swipe'&&c.chat[end]?draftProfile(c.chat[end]):null});
   if(!intent)instructions.push(grounding);
+  const phase=plan.explore&&nightContext(c,now);
+  if(phase)instructions.push(phase);
   if(plan.explore&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
    const parse=s=>parseTimestamp(s,c.timestampToMoment);
    const thread=latestMatched&&history[0]?.i===end-1&&earlierThread(history,opened,now,parse);
-   const life=!thread?.asked&&chooseLife(c,end,history,opened,now);
+   const life=!thread?.asked&&chooseLife(c,end,history,opened,now,data.type==='swipe');
    const anchor=life?.ref||(!life&&thread?.src);
    let label='';
    if(anchor){

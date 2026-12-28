@@ -102,3 +102,10 @@ test('Switching providers records the new slot without applying Flash cleanup to
   assert.equal(m.swipe_info[0].extra.nocturne_context.version,'old');
  }
 });
+
+test('Brief contact gets an explicit stopping point without clipping substantive questions',()=>{
+ const cue=/только знак контакта, ответь одним словом/;
+ assert.match(assemble('Я тут!').system,cue);
+ assert.match(assemble('Мне плохо').system,/переживание, отзовись по существу/);
+ assert.doesNotMatch(assemble('Что ты об этом думаешь?').system,cue);
+});

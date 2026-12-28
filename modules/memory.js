@@ -1,4 +1,5 @@
-import {changeLife,readLife,LIFE_KEY} from './offstage.js';
+import {autoState,renewIfDue,setAuto,setNight} from './life-refresh.js';
+import {changeLife,readLife,LIFE_KEY,offeredCount} from './offstage.js';
 import {enabled as messengerEnabled} from './messenger-core.js';
 import {suiteActive,scopeRevision,chatIdentity,chatAllowed,globallyEnabled,setChatAllowed,setGlobalEnabled} from './scope.js';
 import {mountTheme,refreshTheme} from './theme.js';
@@ -59,11 +60,18 @@ function refreshLife(ctx,sc){
   const ready=sc&&messengerEnabled(ctx)&&ctx.chatMetadata&&typeof ctx.saveMetadata==='function';
   const unavailable=!ready||generating()||busy||pending;
   const stored=sc&&ctx.chatMetadata?.[LIFE_KEY];
+  const auto=autoState(ctx,deck);
+  $('life-night').checked=!!ctx.extensionSettings?.nocturne_suite?.life?.[chatIdentity(ctx)]?.night;
+  $('life-night').disabled=!ready;
+  $('life-auto').checked=auto.on;
+  $('life-auto').disabled=!auto.on&&(!ready||typeof ctx.generateRaw!=='function'||busy);
+  const next=auto.due>Date.now()?'Не раньше '+new Date(auto.due).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'.':'При первой паузе в открытом чате.';
+  $('life-next').textContent=auto.on?(auto.failed&&!lifeBusy?'Последняя попытка не завершилась. ':'')+next:'Можно оставить текущий набор без ограничения по времени.';
   $('life-create').textContent=lifeBusy?'Подожди…':deck?'Заменить мотивы':'Создать мотивы';
   $('life-create').disabled=!!unavailable||typeof ctx.generateRaw!=='function';
   $('life-remove').hidden=!stored;
   $('life-remove').disabled=!!unavailable;
-  $('life-state').textContent=lifeError||(!ready?'Нужен личный чат с Nocturne и мессенджером.':deck?'Сохранено в этом чате · '+new Date(deck.created).toLocaleDateString('ru'):'Без набора используются темы переписки.');
+  $('life-state').textContent=lifeError||(!ready?'Нужен личный чат с Nocturne и мессенджером.':deck?'Набор от '+new Date(deck.created).toLocaleDateString('ru')+' · предложено модели '+offeredCount(ctx,deck)+' из '+deck.motives.length:'Без набора используются темы переписки.');
   const preview=$('life-preview');
   preview.hidden=!deck;
   if(!deck)preview.open=false;
@@ -76,9 +84,23 @@ async function editLife(remove){
   if(remove&&!confirm('Убрать мотивы из этого чата? Переписка останется.'))return;
   if(!remove&&readLife(c)&&!confirm('Заменить мотивы одним платным запросом? Прежний набор будет заменён только после успешного ответа.'))return;
   busy=lifeBusy=true;lifeError='';$('life-preview').open=false;refresh();
-  try{await changeLife(context,remove);}
+  try{if(remove)setAuto(c,false);await changeLife(context,remove);}
   catch(e){if(same(sc,scope(context())))lifeError=e.message;}
   finally{busy=lifeBusy=false;refresh();}
+}
+// The interval is only a local eligibility check. Never initiate a chat turn.
+async function autoCheck(){
+ const c=context(),sc=scope(c);
+ if(!sc||!messengerEnabled(c)||document.hidden||busy||pending||generating())return;
+ const state=autoState(c);
+ if(!state.on||state.due>Date.now())return;
+ const idle=()=>same(sc,scope(context()))&&!document.hidden&&!pending&&!generating()&&
+  context().onlineStatus!=='no_connection'&&navigator.onLine!==false&&!document.getElementById('send_textarea')?.value?.trim();
+ if(!idle())return;
+ busy=lifeBusy=true;lifeError='';
+ try{refresh();await renewIfDue(context,idle);}
+ catch(e){if(same(sc,scope(context())))lifeError=e.message;}
+ finally{busy=lifeBusy=false;refresh();}
 }
 function refresh(){
   if(!panel)return;
@@ -307,9 +329,13 @@ export function initMemory(){
   <button type="button" class="menu_button" data-nm="save" disabled>Сохранить выбранные воспоминания</button><button type="button" class="menu_button" data-nm="discard" disabled>Отменить черновик</button>
   <details><summary>За кадром</summary>
   <p>Личные затеи, спорные взгляды и желания персонажа. Их можно оставить в секрете до разговора.</p>
-  <small>Один платный запрос к активной модели по имени, описанию и характеру из карточки. Переписку в этот запрос Nocturne не добавляет. Автообновления нет. Набор хранится в метаданных чата и входит в экспорт.</small>
+  <small>Один платный запрос к активной модели по имени, описанию и характеру из карточки. Переписку в этот запрос Nocturne не добавляет. Набор хранится в метаданных чата и входит в экспорт.</small>
   <p><small data-nm="life-state" role="status"></small></p>
   <button type="button" class="menu_button" data-nm="life-create">Создать мотивы</button>
+  <label class="checkbox_label"><span>Обновлять раз в 48 часов</span><input type="checkbox" data-nm="life-auto"></label>
+  <small>Один платный запрос к активной модели в этом браузере, когда чат открыт и свободен. <span data-nm="life-next"></span></small>
+  <label class="checkbox_label"><span>Ночной ритм персонажа</span><input type="checkbox" data-nm="life-night"></label>
+  <small>Вечером день начинается, утром подходит к концу. Свободный распорядок по часам устройства. Без дополнительных запросов.</small>
   <details data-nm="life-preview" hidden><summary>Показать мотивы · спойлеры</summary><p data-nm="life-text" style="white-space:pre-line;overflow-wrap:anywhere"></p></details>
   <button type="button" class="menu_button" data-nm="life-remove" hidden>Убрать мотивы</button></details>
   <details><summary>Сохранённые воспоминания</summary><small data-nm="scope"></small>
@@ -343,6 +369,15 @@ export function initMemory(){
   selectTab('memory');
   const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<div class="fa-solid fa-moon extensionsMenuExtensionButton" aria-hidden="true"></div><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);refreshScopeUI();};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
+  $('life-night').onchange=e=>{setNight(context(),e.target.checked);refresh();};
+  $('life-auto').onchange=e=>{
+   const value=e.target.checked;
+   if(value&&!confirm('Разрешить для этого чата один платный запрос к активной модели каждые 48 часов? Если набора нет или ему уже два дня, первая попытка будет при ближайшей паузе. Пропущенные обновления не накапливаются.')){refresh();return;}
+   lifeError='';
+   try{setAuto(context(),value);}catch(e){lifeError=e.message;}
+   refresh();
+   if(value)setTimeout(autoCheck,5000);
+  };
   $('life-create').onclick=()=>editLife(false);
   $('life-remove').onclick=()=>editLife(true);
   $('recent').onclick=analyze;
@@ -357,6 +392,11 @@ export function initMemory(){
   on('CHAT_CHANGED',()=>{lifeError='';$('life-preview').open=false;refreshScopeUI();discard();savedEntries=[];renderArchive();status('');refresh();if(dlg.open)loadArchive();});
   on('MAIN_API_CHANGED',()=>{lifeError='';discard();status('');refresh();});
   // Read ST's live state rather than latching GENERATION_STARTED (also emitted on dry runs).
+  const whenIdle=()=>setTimeout(autoCheck,10000);
+  on('CHAT_CHANGED',whenIdle);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)whenIdle();});
+  setInterval(autoCheck,60000);
+  whenIdle();
   const deferRefresh=()=>{refresh();setTimeout(refresh,100);};
   for(const event of ['GENERATION_STARTED','GENERATION_AFTER_COMMANDS','GENERATION_ENDED','GENERATION_STOPPED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_SWIPED','MESSAGE_EDITED','CHARACTER_SELECTED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,deferRefresh);
   if(document.body)new MutationObserver(refresh).observe(document.body,{attributes:true,attributeFilter:['data-generating']});

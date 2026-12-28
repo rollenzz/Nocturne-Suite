@@ -57,7 +57,15 @@ export function directFormat(c,m,tail,match){
 export function applyFormat(c,data,last,tail,match){
  const kind=directFormat(c,last,tail,match);
  if(!kind)return;
- if(kind!=='call'&&intentHead(data.messages))return 'intent';
+ if(kind!=='call'&&intentHead(data.messages)){
+  // The host can decorate the input. Leave interpretation to the model.
+  if(shortInput(last)){
+   const first=data.messages.findIndex(r=>r.role!=='system');
+   const cue='Если это только знак контакта, ответь одним словом и передай ей ход. Если есть содержательный вопрос, просьба или переживание, отзовись по существу.';
+   data.messages=[...data.messages.slice(0,first),{role:'system',content:cue},...data.messages.slice(first)];
+  }
+  return 'intent';
+ }
  const first=data.messages.findIndex(r=>r.role!=='system');
  if(attachFormat(data,first,kind,last))return kind;
 }

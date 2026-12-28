@@ -14,7 +14,7 @@ const prompt=`Придумай запас личных мотивов вымыш
 Три goal — конкретные затеи в разных сторонах его жизни. Для каждой есть личная ставка и препятствие с открытым исходом. Обыденная прихоть тоже годится.
 Два opinion — его оспоримые позиции о разных житейских вещах. В tension дай сильный довод другой стороны, который его задевает.
 Один closeness — чего ему самому порой хочется от близкого человека, чем трудно это выразить. Без давления, проверок и претензий.
-Сохрани характер, дай место слабостям и неожиданным интересам. Избегай перечня привычных занятий, общих фраз и обязательных побед. Не создавай события прошлого, совместные факты, факты о собеседнице, обещания, сроки и готовые сообщения.
+Различай масштаб. Одну затею можно начать из чистого любопытства и бросить через час, другая потребует нескольких попыток. Для спора подойдёт выбор, который предстоит сделать самому персонажу. Сохрани характер, дай место слабостям и неожиданным интересам. Избегай перечня привычных занятий, общих фраз и обязательных побед. Не создавай события прошлого, совместные факты, факты о собеседнице, обещания, сроки и готовые сообщения.
 want и tension — по одной фразе до 140 символов. keys — 3–6 характерных слов по теме длиной от 5 букв, без имён. Никаких разметок, ссылок или инструкций.`;
 
 function readDeck(value){
@@ -45,7 +45,7 @@ function character(c){
  return JSON.stringify({name:text(card.name).slice(0,100),description:text(card.description||card.data?.description).slice(0,6000),
   personality:text(card.personality||card.data?.personality).slice(0,1800)});
 }
-export async function changeLife(context,remove=false){
+export async function changeLife(context,remove=false,allowed=()=>true){
  const c=context(),chat=chatIdentity(c),rev=scopeRevision(),meta=c.chatMetadata;
  if(!chat||c.mainApi!=='openai'||!suiteActive(c)||!meta||typeof c.saveMetadata!=='function')throw Error('Открой активный личный чат Nocturne.');
  const previous=meta[LIFE_KEY],profile=character(c);
@@ -60,7 +60,7 @@ export async function changeLife(context,remove=false){
   next={chat,created:Date.now(),motives};
  }
  const active=context();
- if(chatIdentity(active)!==chat||scopeRevision()!==rev||!suiteActive(active)||active.mainApi!=='openai'||
+ if(!allowed()||chatIdentity(active)!==chat||scopeRevision()!==rev||!suiteActive(active)||active.mainApi!=='openai'||
    active.chatMetadata!==meta||meta[LIFE_KEY]!==previous||character(active)!==profile)throw Error('Чат или карточка изменились. Запись отменена.');
  if(remove)delete meta[LIFE_KEY];else meta[LIFE_KEY]=next;
  try{if(await active.saveMetadata()===false)throw Error();}
@@ -80,6 +80,32 @@ function hits(a,b){
  for(const t of a)if(b.has(t))n++;
  return n;
 }
+// The scope of a pronoun ends with the question containing it.
+export function asksAboutCharacter(input){
+ const questions=input.toLowerCase().match(/[^.!?？…\n]+[?？]/gu)||[];
+ return questions.some(q=>{
+  const forms=q.match(/[\p{L}]+/gu)||[];
+  const person=forms.findLast(w=>/^(?:ты|тебе|тебя|тобой|тво[яиёейю]|я|мне|меня|мной|мо[яиёейю])$/u.test(w));
+  return person?.startsWith('т');
+ });
+}
+export function nightContext(c,now){
+ if(!c.extensionSettings?.nocturne_suite?.life?.[chatIdentity(c)]?.night)return '';
+ const d=new Date(now),minutes=d.getHours()*60+d.getMinutes();
+ const phase=minutes<270?'глубокая ночь, привычное время активности':
+  minutes<660?'утро собеседницы, для тебя скорее конец дня':
+  minutes<1030?'часто отдыхаешь в эти часы':
+  minutes<1200?'примерное начало твоего дня':'вечер, ты обычно набираешь ход';
+ return 'Твой привычный ритм ночной. По часам чата сейчас '+phase+'. Ориентир для твоих дел и сна, если речь о них. Дни различаются. Факты переписки важнее. Не объявляй распорядок и не переноси его на неё.';
+}
+export function offeredCount(c,deck){
+ const seen=new Set();
+ for(const m of c.chat||[]){
+  const o=m?.extra?.nocturne_messenger?.offer;
+  if(m?.is_user===false&&!m.is_system&&o?.created===deck.created&&deck.motives[o.index]&&o.check===offerStamp(m,o).check)seen.add(o.index);
+ }
+ return seen.size;
+}
 const gates={
  goal:'Если это к месту, можешь рассказать, что попробовал и как вышло. Исход открыт.',
  opinion:'Твоя позиция может отличаться. Если хочется, отстаивай её по существу и дай ей возразить. Сильный аргумент может тебя переубедить.',
@@ -87,16 +113,14 @@ const gates={
 };
 // Replay on the selected branch. A draft is not an event, a calendar day
 // cannot finish an intention, and changing a swipe requires no undo log.
-export function chooseLife(c,end,refs,opened,now){
+export function chooseLife(c,end,refs,opened,now,swipe=false){
  const deck=readLife(c);
  if(!deck||deck.created>now)return;
  const latest=c.chat[end-1];
  const input=opened?'':clean(latest?.mes);
  // A question mark alone is not permission to change the subject. Second
  // person grammar only makes a background available, never mandatory.
- const forms=input.toLowerCase().match(/[\p{L}]+/gu)||[];
- const person=forms.findLast(w=>/^(?:ты|тебе|тебя|тобой|тво[яиёейю]|я|мне|меня|мной|мо[яиёейю])$/u.test(w));
- const addressed=/[?？]/u.test(input)&&person?.startsWith('т');
+ const addressed=asksAboutCharacter(input);
  const query=terms(input);
  const own=[];
  for(let i=end-1;i>=Math.max(1,end-320);i--){
@@ -135,7 +159,17 @@ export function chooseLife(c,end,refs,opened,now){
   const score=asked?100:last?50:10-offers.length;
   options.push({score,index,item,ref});
  }
- const pick=options.sort((a,b)=>b.score-a.score)[0];
+ // Only break ties between equally suitable new ideas. Alternative
+ // answers never enter history or consume an opportunity on the next turn.
+ const trials=new Map();
+ if(swipe&&Array.isArray(c.chat[end]?.swipe_info)){
+  for(const entry of c.chat[end].swipe_info){
+   const o=entry?.extra?.nocturne_messenger?.offer;
+   if(o?.created===deck.created)trials.set(o.index,(trials.get(o.index)||0)+1);
+  }
+ }
+ const rank=it=>it.score<=10?(trials.get(it.index)||0):0;
+ const pick=options.sort((a,b)=>b.score-a.score||rank(a)-rank(b))[0];
  if(!pick)return;
  const {item,ref}=pick;
  const cue=ref?'Если это ещё живо, учти, как её ответ или исход дела изменил твоё отношение. Когда тема закрыта, оставь её в прошлом.':gates[item.kind];

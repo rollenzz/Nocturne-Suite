@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {changeLife,chooseLife,readLife,LIFE_KEY} from '../modules/offstage.js';
+import {changeLife,chooseLife,readLife,LIFE_KEY,asksAboutCharacter,offeredCount,offerStamp,nightContext} from '../modules/offstage.js';
+import {autoState,setAuto,setNight,renewIfDue,interval} from '../modules/life-refresh.js';
 import {prepareMessenger,cancelMessenger,finishMessenger} from '../modules/messenger-core.js';
 import {chatIdentity,setChatAllowed} from '../modules/scope.js';
 
@@ -135,4 +136,117 @@ test('A short query can pick up a distinctive key if a selected earlier turn use
  assert.match(rows[1].content,/Твоя реплика m2/);
  c.chat[1].is_system=true;
  assert.equal(block(assemble(c)).length,0);
+});
+
+test('An earlier question about the character survives a change of subject',()=>{
+ const c=build();
+ c.chat.at(-1).mes='А у тебя как? Мне уже пора, но я ещё здесь.';
+ assert.equal(asksAboutCharacter(c.chat.at(-1).mes),true);
+ assert.equal(asksAboutCharacter('Как ты заметил, что я волнуюсь?'),false);
+ assert.equal(block(assemble(c)).length,1);
+});
+test('Count distinct offers from the selected answers of this deck',()=>{
+ const c=build(),deck=readLife(c);
+ for(const index of [0,0,1]){
+  const m=message(false,'Ответ '+index);
+  m.extra={nocturne_messenger:{offer:offerStamp(m,{created:deck.created,index})}};
+  c.chat.push(m);
+ }
+ assert.equal(offeredCount(c,deck),2);
+ c.chat.at(-1).mes+='!';
+ assert.equal(offeredCount(c,deck),1);
+ assert.equal(offeredCount(c,{...deck,created:now}),0);
+});
+test('Local night phase is optional and available without authoring',()=>{
+ const c=build(),at=(h,m=0)=>new Date(2026,1,1,h,m).getTime();
+ delete c.chatMetadata[LIFE_KEY];
+ assert.equal(nightContext(c,now),'');
+ setNight(c,true);
+ assert.match(nightContext(c,at(8)),/конец дня/);
+ assert.match(nightContext(c,at(11)),/отдыхаешь/);
+ assert.match(nightContext(c,at(17,9)),/отдыхаешь/);
+ assert.match(nightContext(c,at(17,10)),/начало/);
+ assert.match(nightContext(c,at(0)),/активности/);
+ assert.ok(assemble(c).some(r=>r.content.includes('ритм ночной')));
+ c.chatId='another';
+ assert.equal(nightContext(c,now),'');
+});
+function browser(t){
+ const map=new Map(),old=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)}});
+ t.after(()=>{if(old)Object.defineProperty(globalThis,'localStorage',old);else delete globalThis.localStorage;});
+ return map;
+}
+test('Renewal is opt-in, scoped, idle and one attempt per 48h including concurrent checks',async t=>{
+ const store=browser(t),c=build(),due=readLife(c).created+48*hour;
+ let clock=due-1,calls=0;
+ t.mock.method(Date,'now',()=>clock);
+ c.generateRaw=async()=>{calls++;return JSON.stringify({motives});};
+ const check=(idle=true)=>renewIfDue(()=>c,()=>idle);
+ assert.equal(autoState(c).on,false);
+ setAuto(c,true);
+ assert.equal(autoState(c).due,due);
+ assert.equal(await check(),false);
+ clock++;
+ assert.equal(await check(false),false);
+ setChatAllowed(c,false);
+ assert.equal(await check(),false);
+ setChatAllowed(c,true);
+ assert.equal(calls,0);
+ assert.deepEqual(await Promise.all([check(),check()]),[true,false]);
+ assert.equal(readLife(c).created,clock);
+ assert.equal(autoState(c).due,clock+interval);
+ clock+=5*interval;
+ assert.equal(await check(),true);
+ assert.equal(await check(),false);
+ assert.equal(calls,2);
+ store.clear();
+ clock+=interval;
+ assert.equal(await check(),false);
+});
+test('Bad response keeps the deck and cooldown even across disabling and re-enabling',async t=>{
+ browser(t);
+ const c=build(),old=readLife(c);
+ let clock=now+interval,calls=0;
+ t.mock.method(Date,'now',()=>clock);
+ c.generateRaw=async()=>{calls++;return '{}';};
+ const check=()=>renewIfDue(()=>c,()=>true);
+ setAuto(c,true);
+ assert.equal(await check(),false);
+ assert.deepEqual(readLife(c),old);
+ assert.equal(autoState(c).failed,true);
+ setAuto(c,false);setAuto(c,true);
+ clock+=interval-1;
+ assert.equal(await check(),false);
+ assert.equal(calls,1);
+});
+test('First automatic set waits for consent and ignores late replies if revoked or chat changed',async t=>{
+ browser(t);
+ for(const changed of [true,false]){
+  const c=build();
+  delete c.chatMetadata[LIFE_KEY];
+  let calls=0;
+  c.generateRaw=async()=>{calls++;if(changed)c.chatId='other';else setAuto(c,false);return JSON.stringify({motives});};
+  const check=()=>renewIfDue(()=>c,()=>true);
+  assert.equal(await check(),false);
+  assert.equal(calls,0);
+  setAuto(c,true);
+  assert.equal(await check(),false);
+  assert.equal(calls,1);
+  assert.equal(autoState(c).on,false);
+  assert.equal(c.chatMetadata[LIFE_KEY],undefined);
+ }
+});
+test('A new alternative can vary a tied idea without reviving or counting rejected text',()=>{
+ const c=build(),deck=readLife(c);
+ const alt=message(false,'DISCARDED');
+ alt.swipe_info=[{extra:{nocturne_messenger:{offer:{created:deck.created,index:0}}}}];
+ c.chat.push(alt);
+ const rows=assemble(c,false,'swipe');
+ assert.match(block(rows)[0].content,/Желание номер 1/);
+ assert.doesNotMatch(JSON.stringify(rows),/DISCARDED/);
+ assert.equal(offeredCount(c,deck),0);
+ assert.equal(chooseLife(c,3,[],false,now).offer.index,0);
+ c.chat[2].mes='Тебя интересует подзорная труба?';
+ assert.match(block(assemble(c,false,'swipe'))[0].content,/Желание номер 0/);
 });
