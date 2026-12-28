@@ -32,6 +32,8 @@ let pending=null;
 export const release=VERSION;
 const states={
  opener:'новый разговор',
+ followup:'вдогонку',
+ unverified:'продолжение не подтверждено',
  ordinary:'обычный ответ',
  input:'текст в запросе изменён',
  preset:'блок диалога не найден',
@@ -40,9 +42,10 @@ const states={
 export function trackContext(c,report){
  if(!pending||pending.id!==chatIdentity(c)||pending.rev!==scopeRevision())return;
  const prev=c.chat[pending.index-1];
- if(!prev||prev.is_system||(!prev.is_user&&report?.state!=='opener'))return;
+ if(!prev||prev.is_system||(!prev.is_user&&!['opener','followup','unverified'].includes(report?.state)))return;
  const state=Object.hasOwn(states,report?.state)?report.state:'skipped';
  pending.receipt={version:release,state};
+ if(state==='followup'&&['matched','unknown'].includes(report.anchor))pending.receipt.anchor=report.anchor;
  if(['call','brief','open','intent','flex','contact','single'].includes(report?.format))pending.receipt.format=report.format;
  if(['format','prefix','suffix','parts','other'].includes(report?.match))pending.receipt.match=report.match;
 }
@@ -68,6 +71,7 @@ export function contextLine(c){
  const t=m.swipe_info?.[slot]?.extra?.nocturne_context??m.extra?.nocturne_context;
  if(!t||t.slot!==slot||t.version!==release||!Object.hasOwn(states,t.state))return '';
  const parts=['Вариант '+(slot+1),states[t.state]];
+ if(t.state==='followup')parts.push(t.anchor==='matched'?'прошлый ответ найден':'прошлый ответ не сверён');
  const formats={intent:'ритм по смыслу',call:'оклик',brief:'короткая входящая',open:'свободная длина',flex:'по смыслу',contact:'приветствие',single:'одна реплика'};
  if(Object.hasOwn(formats,t.format))parts.push(formats[t.format]);
  return parts.join(' · ');

@@ -207,3 +207,24 @@ test('diagnostic verifies content parts, distinguishes mismatch, never prints pr
   assert.doesNotMatch(followupDiagnostic(),/private|different/);
  }
 });
+
+test('Rebuilt prompt recovers only a verified outgoing tail, once, with no copied content',()=>{
+ for(const loss of ['after','final'])for(const mode of ['match','changed','user','example','tool','structured']){
+  const c=context();
+  const rows=[{role:'system',content:'[NOCTURNE:DIALOGUE]'},{role:'assistant',content:'hello'}];
+  const tail=rows.at(-1);
+  if(mode==='changed')tail.content='else';
+  if(mode==='user')tail.role='user';
+  if(mode==='example')tail.name='example_assistant';
+  if(mode==='tool')tail.tool_calls=[{}];
+  const d={type:'normal',messages:rows,json_schema:mode==='structured'?{}:undefined};
+  assert.ok(beginContinuation(c,'normal'));assert.ok(applyContinuation(c,'normal',c.chat));
+  if(loss==='final')finalizeContinuation(c,{prompt:rows});
+  const report={};
+  assert.equal(verifyContinuation(c,d,report),mode==='match');
+  assert.equal(verifyContinuation(c,d),false);
+  assert.equal(d.messages.length,mode==='match'?3:2);
+  if(mode==='match')assert.deepEqual(report,{state:'followup',anchor:'matched'});
+  clearContinuation(c);
+ }
+});

@@ -122,10 +122,10 @@ function init(){
         step('Think prefix',()=>protectFlash(context(),data));
         step('Turn',()=>prepareTurn(context(),data));
         let opened=false;
-        step('Follow-up check',()=>{opened=verifyContinuation(context(),data)&&verifiedOpener();});
-        // Inspect the original input before quote prefixes and calendar labels.
         const report={};
-        const noted=step('Presence',()=>applyPresence(context(),data,Date.now(),report));
+        step('Follow-up check',()=>{opened=verifyContinuation(context(),data,report)&&verifiedOpener();});
+        // Inspect the original input before quote prefixes and calendar labels.
+        const noted=step('Presence',()=>{if(!report.state)applyPresence(context(),data,Date.now(),report);});
         step('Turn format',()=>{
             if(opened){report.state='opener';if(opened!=='open')report.format=opened;return;}
             if(!noted||!report.match||report.match==='service')return;

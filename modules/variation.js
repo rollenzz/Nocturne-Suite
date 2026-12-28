@@ -26,6 +26,17 @@ function similar(a,b){
 // A repeated shape is a signal to stop prompting for extra sends.
 // It is not a limit on the next answer.
 export const developed=s=>words(s).length>=32&&/[.!?…]\s+\S/u.test(prose(s));
+// Compare outgoing alternatives with the selected, already delivered message.
+// Only a boolean is used. Never reinsert an omitted reply or discarded draft.
+export function echoesSent(row,sent){
+ const start=words(sent).slice(0,2),body=terms(sent);
+ if(!row||!start.length)return false;
+ const variants=Array.isArray(row.swipes)?row.swipes.slice(-5):[];
+ return [...variants,row.mes].some(value=>{
+  const w=words(value);
+  return (start.length===2&&w[0]===start[0]&&w[1]===start[1])||similar(body,terms(value));
+ });
+}
 export function draftProfile(row){
  const drafts=[...new Set([...(Array.isArray(row.swipes)?row.swipes.slice(-12):[]),row.mes].map(prose).filter(x=>x&&x!=='...'))].slice(-5);
  const openings=drafts.map(words).filter(w=>w.length>=2).map(w=>w.slice(0,2).join(' '));

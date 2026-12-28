@@ -267,3 +267,36 @@ test('A new session gets a greeting without a second instruction to pick a topic
  assert.equal((await run('normal',1)).receipt.format,undefined);
  assert.equal((await run('swipe',1)).receipt.format,'single');
 });
+
+test('A fast second send and its alternatives advance past the selected answer',async t=>{
+ const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
+ const instant=new Date(2026,3,12,15,15).getTime();
+ t.mock.method(Date,'now',()=>instant);
+ ctx.chatId='test';ctx.characterId=0;setChatAllowed(ctx,true);
+ for(const type of ['normal','swipe','regenerate']){
+  const sent='Беру зелёный. Он мне больше нравится.';
+  const history=[{is_user:true,mes:'Какой берём?',send_date:instant-190000},
+    {is_user:false,mes:sent,send_date:instant-19000,swipes:['UNSELECTED',sent],swipe_id:1}];
+  ctx.chat=[...history];
+  if(type!=='normal')ctx.chat.push({is_user:false,mes:'...',swipes:['Беру зелёный. PRIVATE','Беру зелёный. PRIVATE2']});
+  emit('started',type,{},false);
+  if(type==='regenerate')ctx.chat.pop();
+  const before=structuredClone(ctx.chat);
+  await hook(history.map((m,index)=>({...m,index})),8000,()=>{},type);
+  const d={prompt:[{role:'system',content:'[NOCTURNE:DIALOGUE] [NOCTURNE:INTENT]'},
+   {role:'user',content:history[0].mes},{role:'assistant',content:sent}]};
+  emit('after',d,false);
+  const api={messages:d.prompt,type,model:'gemini-3.6-flash',chat_completion_source:'vertexai'};
+  emit('request',api);
+  assert.deepEqual(ctx.chat,before);
+  assert.equal(api.messages.at(-2).content,sent);
+  assert.match(api.messages.at(-1).content,/^\[NOCTURNE:FOLLOWUP\].*уже доставлен/);
+  assert.equal(api.messages.at(-1).content.includes('следующей мысли'),type!=='normal');
+  assert.doesNotMatch(JSON.stringify(api.messages),/RESWIPE|PRIVATE|UNSELECTED|пересмотри/);
+  ctx.chat[2]={is_user:false,swipe_id:0,mes:'А тебе?',extra:{}};
+  emit('received',2,type);emit('end');
+  const receipt=ctx.chat[2].extra.nocturne_context;
+  assert.equal(receipt.state,'followup');
+  assert.equal(receipt.anchor,'matched');
+ }
+});

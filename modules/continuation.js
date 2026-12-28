@@ -4,13 +4,13 @@ import {episode,dialogueHead} from './presence.js';
 import {feedback} from './messenger-core.js';
 import {parseTimestamp} from './time.js';
 import {scheduleState} from './calendar.js';
-import {clean,draftProfile,retryCue,attachCue} from './variation.js';
+import {clean,draftProfile,echoesSent,sameBody,attachCue} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 // Empty Send and regeneration of its reply share a virtual user turn.
 // Only the assembled request is changed. Nothing is written to chat history.
 export const CONTINUATION_KEY='nocturne_suite_followup';
 // Общий формат. При сборке Evening после паузы получает отдельный ход для инициативы.
-export const REQUEST='[NOCTURNE:FOLLOWUP] Она тебе пока ничего не написала. Сейчас пишешь ты. Выведи только текст для неё.';
+export const REQUEST='[NOCTURNE:FOLLOWUP] После твоей отправки она пока ничего не написала. Твой ответ уже доставлен целиком. Напиши вдогонку только то, чего ещё не сказал. Одной короткой мысли достаточно. Повторный ответ на её слова, даже в другой формулировке, не нужен.';
 export const REOPEN_REQUEST='[NOCTURNE:REOPEN] Она тебе пока ничего не написала. Был перерыв, пишешь первым ты. Выведи только текст для неё.';
 export const AWAY='От неё давно нет вестей.';
 export const SWIPE_REQUEST=REQUEST.replace('FOLLOWUP','RESWIPE');
@@ -32,21 +32,29 @@ function reactionRequest(job){
   ', текста не писала. Выведи только текст для неё.'+
   (job.timing?.reopen?' С твоего последнего сообщения прошло '+job.timing.elapsed.replace(/\.$/,'')+'.':'');
 }
-function buildRequest(ctx,job){
+// A new draft can replace only the follow-up. A direct-reply retry cue
+// could ask the model to change a conclusion already sent to the user.
+function nextCue(job){
+ if(job.echo)return 'Сразу к следующей мысли, без ещё одного вступления или обоснования.';
+ if(job.drafts.repeated||job.drafts.overlap||job.drafts.extended)return 'Выбери одну новую деталь и оставь ей ход.';
+ return '';
+}
+function buildRequest(ctx,job,evening=false){
  if(job.feedback)return reactionRequest(job);
- const base=job.timing?.reopen?REOPEN_REQUEST:job.mode==='normal'?REQUEST:SWIPE_REQUEST;
- return [base,job.timing?.away?AWAY:'',silenceFacts(ctx,job),retryCue(job.drafts)].filter(Boolean).join(' ');
+ const base=job.timing?.reopen?REOPEN_REQUEST:(evening||job.mode==='normal')?REQUEST:SWIPE_REQUEST;
+ return [base,job.timing?.away?AWAY:'',silenceFacts(ctx,job),nextCue(job)].filter(Boolean).join(' ');
 }
 function textPart(message){
  const c=message?.content;
  return clean(Array.isArray(c)?c.map(p=>p?.text||'').join(' '):c);
 }
+const matched='совпадает (assistant)';
 function anchorStatus(messages,anchor){
- const last=messages.slice(0,-1).findLast(m=>m?.role==='assistant');
+ const last=messages.slice(0,-1).findLast(m=>m?.role==='assistant'&&!m.name?.startsWith('example_')&&!m.tool_calls&&!m.function_call);
  if(!last)return 'роль assistant отсутствует';
  const text=textPart(last);
  if(!anchor||!text)return 'нет текста для сверки';
- return text===anchor||text.endsWith(' '+anchor)?'совпадает (assistant)':'текст не совпал (assistant)';
+ return sameBody(text,anchor)?matched:'текст не совпал (assistant)';
 }
 const idle='Продолжение ещё не проверялось в этом чате.';
 const labels={normal:'Пустая отправка',swipe:'Свайп продолжения',regenerate:'Перегенерация продолжения'};
@@ -101,6 +109,7 @@ export function beginContinuation(ctx,type,options={},dryRun=false,input=''){
   id,revision:scopeRevision(),mode,length:ctx.chat.length-(deleted?1:0),
   tail:deleted?previous:last,prior:mode==='swipe'?previous:null,
   drafts:mode==='normal'?{count:0}:draftProfile(last),
+  echo:mode!=='normal'&&echoesSent(last,previous.mes),
   armed:false,applied:false,checked:false,request:'',
  };
  diagnostic=labels[mode]+': ожидаю сборку запроса.';
@@ -127,7 +136,6 @@ export function applyContinuation(ctx,type,coreChat,timing=null){
  job.feedback=feedback(ctx,job.index);
  job.timing=timing;
  job.anchor=clean(coreLast.mes);
- job.request=buildRequest(ctx,job);
  job.pause=job.feedback?' Ответ на реакцию '+job.feedback.emoji+'.':timing?(timing.reopen?' После паузы · ':' Вдогонку · ')+timing.elapsed:'';
  job.armed=true;return true;
 }
@@ -140,23 +148,42 @@ export function finalizeContinuation(ctx,data,dryRun=false){
   job=null;diagnostic='Другой вариант обычного ответа.';
   return false;
  }
- if(job.timing?.reopen&&!job.feedback&&dialogueHead(data.prompt)){
+ const evening=dialogueHead(data.prompt);
+ if(job.timing?.reopen&&!job.feedback&&evening){
   const frame=episode(ctx,job.index,Date.now());
   job.opener=openingMode(job.timing,frame.count,job.drafts.developedDraft);
-  job.request=opener(silenceFacts(ctx,job,frame),retryCue(job.drafts),job.opener);
- }
+  job.request=opener(silenceFacts(ctx,job,frame),nextCue(job),job.opener);
+ }else job.request=buildRequest(ctx,job,evening);
  data.prompt=[...data.prompt,{role:'user',content:job.request}];
  job.applied=true;
  diagnostic=labels[job.mode]+': служебный ход добавлен в конец запроса.'+job.pause;
  return true;
 }
-export function verifyContinuation(ctx,data){
- if(!job?.applied||job.checked)return false;
+export function verifyContinuation(ctx,data,report={}){
+ if(!job?.armed||job.ordinary||job.checked)return false;
+ // Some clients rebuild the prompt between events. Recover only an armed
+ // empty turn whose last real row is still the exact delivered answer.
  if(!sameScope(ctx))return skip('изменился чат или контекст');
+ const rows=data?.messages,tail=rows?.at?.(-1);
+ if(!data?.json_schema&&data?.type===job.mode&&same(ctx)&&dialogueHead(rows)&&
+    tail?.role==='assistant'&&!tail.name?.startsWith('example_')&&!tail.tool_calls&&!tail.function_call&&
+    sameBody(textPart(tail),job.anchor)&&!rows.some(r=>r.role==='user'&&/^\[NOCTURNE:/.test(textPart(r)))){
+  if(!job.applied){
+   const draft={prompt:rows};
+   if(!finalizeContinuation(ctx,draft))return false;
+   data.messages=draft.prompt;
+  }else data.messages=[...rows,{role:'user',content:job.request}];
+ }
+ if(!job.applied)return false;
  const messages=data?.messages;
  const verified=Array.isArray(messages)&&messages.at(-1)?.role==='user'&&textPart(messages.at(-1))===job.request;
+ const anchor=verified&&anchorStatus(messages,job.anchor);
  job.checked=true;job.verified=verified;
- diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Проанализировано черновиков: '+job.drafts.count+'. Предыдущая реплика: '+anchorStatus(messages,job.anchor)+'.'+job.pause:': итоговый пользовательский ход не подтверждён в клиентском запросе.');
+ if(!job.feedback&&!job.timing?.reopen){
+  report.state=verified?'followup':'unverified';
+  if(verified)report.anchor=anchor===matched?'matched':'unknown';
+ }
+ diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Проанализировано черновиков: '+job.drafts.count+'. Предыдущая реплика: '+anchor+'.'+job.pause:': итоговый пользовательский ход не подтверждён в клиентском запросе.');
  return verified;
 }
 export function verifiedOpener(){return job?.verified ? job.opener || false : false;}
