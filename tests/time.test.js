@@ -89,3 +89,13 @@ test('history dates retain calendar anchors without technical bracketed labels',
  assert.equal(x.markers.length,2);
  for(const m of x.markers){assert.doesNotMatch(m.text,/NOCTURNE|TIME MARKER/);assert.doesNotMatch(m.text,/Дата переписки/);}
 });
+test('Late time and the character’s own prior advice cannot imply a wish to end the conversation',()=>{
+ const late=Date.parse('2026-12-17T20:50:00Z');
+ for(const user of [true,false]){
+  const r=buildTimeContext([msg(true,late-1800000),msg(false,late-1200000),msg(user,late-60000)],{now:late});
+  assert.match(r.current,/23:50/);
+  assert.match(r.current,/актуальный повод с её стороны/);
+  assert.match(r.current,/просит или вы так договорились/);
+  assert.match(r.current,/Твой прошлый совет таким поводом не служит/);
+ }
+});

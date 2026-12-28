@@ -1,7 +1,7 @@
 // Replies and manual reactions address exact variants. Delivered character
 // reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
-import {grounding,canReserve} from './rhythm.js';
+import {grounding,canReserve,sharedFeeling} from './rhythm.js';
 import {recentTiming,parseTimestamp,localParts} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
 import {chooseLife,offerStamp,nightContext,invitation} from './offstage.js';
@@ -226,7 +226,7 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
     offer=life.offer;
     if(life.detail)background={role:'user',content:'[NOCTURNE:FICTION] '+JSON.stringify(life.detail)};
     const scope=life.offer.reserve
-     ?'Запас только на случай, если она передала тебе выбор темы. При другом намерении, просьбе о помощи или прощании полностью пропусти его.'
+     ?'Запас только на случай, если она передала тебе выбор темы. Когда она делится переживанием, просит о помощи, прощается или у неё иная цель, полностью пропусти его.'
      :opened?'Если прежний разговор требует участия, останься с ней. Иначе можешь проявить инициативу.'
      :'Приоритет у её вопроса. Фон уместен только по теме, когда речь о тебе или она отдаёт тебе выбор темы.';
     plan.cue=[
@@ -241,6 +241,10 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   if(reserve&&(!plan.cue||offer))instructions.push(invitation);
   if(plan.cue)instructions.push(plan.cue);
   if(plan.offerSplit)instructions.push(seriesGuide);
+  // A real incoming turn may be decorated in transit or include a picture.
+  // Keep this conditional and separate from any claim about input alignment.
+  if(input?.is_user&&!input.is_system&&tail?.role==='user'&&!tail.tool_calls&&!tail.function_call&&
+    !/^\s*\[NOCTURNE:/u.test(text(tail)))instructions.push(sharedFeeling);
  }
  if(background)rows.splice(first,0,background);
  rows.splice(first,0,{role:'system',content:instructions.join('\n')});

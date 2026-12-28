@@ -109,3 +109,31 @@ test('Brief contact gets an explicit stopping point without clipping substantive
  assert.match(assemble('Мне плохо').system,/переживание, отзовись по существу/);
  assert.doesNotMatch(assemble('Что ты об этом думаешь?').system,cue);
 });
+
+test('Responding to feelings is conditional, across direct replies and retries',()=>{
+ for(const mode of ['normal','swipe','regenerate']){
+  const drafts=mode==='normal'?undefined:['PRIVATE'];
+  const {system}=assemble('Это меня так тронуло',{mode,drafts});
+  assert.match(system,/Когда она делится/);
+  assert.match(system,/без указаний и прощания/);
+  assert.match(system,/просит о помощи или есть опасность/);
+  assert.doesNotMatch(system,/PRIVATE|Это меня так тронуло/);
+ }
+});
+test('Similar add-ons after different reactions prompt a change without quoting drafts',()=>{
+ const a='PRIVATE. Завтра пришли фотографию открытки.';
+ const b='HIDDEN! Обязательно пришли мне фотографию.';
+ const profile=draftProfile({swipes:[a,b]});
+ assert.equal(profile.ending,true);
+ assert.equal(profile.repeated,false);
+ assert.equal(profile.overlap,false);
+ assert.doesNotMatch(JSON.stringify(profile),/PRIVATE|HIDDEN|открытк/);
+ for(const mode of ['swipe','regenerate']){
+  const {system}=assemble('Мне очень понравилось!',{mode,drafts:[a,b]});
+  assert.match(system,/без привычной концовки/);
+  assert.doesNotMatch(system,/PRIVATE|HIDDEN|фотографию/);
+ }
+ assert.equal(draftProfile({swipes:[a,a]}).ending,false);
+ assert.equal(draftProfile({swipes:['Оставь фотографию открытки.','Хочу фотографию открытки!']}).ending,false);
+ assert.equal(draftProfile({swipes:[a,b,'Ага','Ой','Да','Что?']}).ending,false);
+});

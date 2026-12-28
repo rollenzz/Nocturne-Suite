@@ -37,6 +37,20 @@ export function echoesSent(row,sent){
   return (start.length===2&&w[0]===start[0]&&w[1]===start[1])||similar(body,terms(value));
  });
 }
+// Compare only add-ons after a first sentence. A reply can vary its opening
+// while returning to the same sign-off. Keep only a flag, never the words.
+function echoesEnding(drafts){
+ const tails=drafts.slice(-4).map(s=>{
+  const parts=s.split(/[.!?…]+\s+/u).slice(1).slice(-2);
+  return terms(words(parts.join(' ')).slice(-20).join(' '));
+ });
+ return tails.some((a,i)=>tails.slice(0,i).some(b=>{
+  if(Math.min(a.size,b.size)<2)return false;
+  let common=0;
+  for(const t of a)if(b.has(t))common++;
+  return common>=2&&common>=Math.min(a.size,b.size)*0.3;
+ }));
+}
 export function draftProfile(row){
  const drafts=[...new Set([...(Array.isArray(row.swipes)?row.swipes.slice(-12):[]),row.mes].map(prose).filter(x=>x&&x!=='...'))].slice(-5);
  const openings=drafts.map(words).filter(w=>w.length>=2).map(w=>w.slice(0,2).join(' '));
@@ -45,7 +59,7 @@ export function draftProfile(row){
  const extended=more.length>=2&&more.every(developed);
  const sets=drafts.map(terms);
  const overlap=sets.slice(0,-1).some(a=>similar(a,sets.at(-1)));
- return {count:drafts.length,developedDraft:developed(drafts.at(-1)),repeated:new Set(openings).size<openings.length,questionTail,extended,overlap};
+ return {count:drafts.length,developedDraft:developed(drafts.at(-1)),repeated:new Set(openings).size<openings.length,questionTail,extended,overlap,ending:echoesEnding(drafts)};
 }
 export function retryCue(d){
  if(!d)return '';
@@ -70,6 +84,8 @@ export function intentHead(rows){
  return false;
 }
 export function attachCue(data,profile){
+ if(profile?.ending)return insertInstruction(data,DIALOGUE_MARKER,
+  'Попробуй закончить сразу после самого отклика, без привычной концовки. Если это совет, проверка или прощание по твоей инициативе, опусти их целиком. Сохрани то, о чём она попросила, и важное для безопасности.');
  if(intentHead(data?.prompt)){
   if(!profile||!(profile.repeated||profile.overlap||profile.questionTail||profile.extended))return false;
   const cue=profile.extended

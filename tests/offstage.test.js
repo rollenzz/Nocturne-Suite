@@ -29,7 +29,7 @@ function assemble(c,opened=false,type='normal'){
  assert.equal(d.messages.at(-1).content,messages.at(-1).content);
  return d.messages;
 }
-const block=rows=>rows.filter(r=>r.content.startsWith('[NOCTURNE:FICTION]'));
+const block=rows=>rows.filter(r=>typeof r.content==='string'&&r.content.startsWith('[NOCTURNE:FICTION]'));
 test('One explicit authoring call gets only profile fields. Removing and ordinary chats never call the author',async t=>{
  t.mock.method(Date,'now',()=>now);
  const c=build();let n=0;
@@ -361,4 +361,20 @@ test('A common stem pair does not invent a prior story and yesterday’s whim do
   alts.swipe_info.push({extra:{nocturne_messenger:{offer:o}}});
  }
  assert.ok(available.has(0));
+});
+test('Conditional support survives a decorated input and media, never a service request',()=>{
+ const c=build();
+ c.chat[2].mes='Это очень важно для меня';
+ for(const content of ['Speaker • message',[{type:'text',text:'Photo'},{type:'image_url',image_url:{url:'example'}}]]){
+  const rows=intentRequest(c,'normal',{role:'user',content});
+  const system=rows.filter(r=>r.role==='system').map(r=>r.content).join(' ');
+  assert.match(system,/оставь совет в прошлом/);
+  if(typeof content==='string')assert.match(system,/Когда она делится переживанием/);
+  cancelMessenger();
+ }
+ for(const content of ['[NOCTURNE:CHESS_TURN] test','[NOCTURNE:REOPEN]']){
+  const rows=intentRequest(c,'normal',{role:'user',content});
+  assert.doesNotMatch(JSON.stringify(rows),/оставь совет в прошлом/);
+  cancelMessenger();
+ }
 });
