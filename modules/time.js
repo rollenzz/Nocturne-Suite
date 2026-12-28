@@ -1,5 +1,6 @@
 import {sameBody} from './variation.js';
 const MIN = 60000;
+const MORNING_START = 5;
 const HOUR = 60 * MIN;
 // This interval controls empty sends only. The history marker cutoff is independent.
 export const REOPEN_MINUTES = 10;
@@ -26,7 +27,7 @@ export function localParts(ms) {
         date: `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,
         time: `${pad(hour)}:${pad(d.getMinutes())}`,
         weekday: ['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота'][d.getDay()],
-        period: hour < 5 ? 'ночь' : hour < 12 ? 'утро' : hour < 18 ? 'день' : hour < 23 ? 'вечер' : 'ночь',
+        period: hour < MORNING_START ? 'ночь' : hour < 12 ? 'утро' : hour < 18 ? 'день' : hour < 23 ? 'вечер' : 'ночь',
         offset: `UTC${offset < 0 ? '−' : '+'}${pad(Math.floor(Math.abs(offset)/60))}:${pad(Math.abs(offset)%60)}`,
     };
 }
@@ -130,10 +131,18 @@ export function buildTimeContext(chat, { now = Date.now(), legacyParser, reacted
         (lastUser.ms === null || lastUser.ms <= latest.ms)) {
         const gap = now - latest.ms;
         const userGap = valid(lastUser) ? now - lastUser.ms : null;
+        // Local civil time, even on dates with a UTC offset change.
+        const morning = new Date(now);
+        morning.setHours(MORNING_START,0,0,0);
+        if(morning.getTime()>now)morning.setDate(morning.getDate()-1);
+        const longGap = Math.max(1, Number(cfg.gapHours) || 3) * HOUR;
         followup = {
+            // A new conversation can start on the same calendar date.
+            // Use the last delivered turn, not the age of her last text alone.
+            freshSession: valid(lastUser) && gap >= longGap && latest.ms < morning.getTime(),
             reopen: gap >= REOPEN_MINUTES * MIN,
             // «Пропала» считается от её сообщения и тем же порогом, что долгий перерыв в истории.
-            away: userGap !== null && userGap >= Math.max(1, Number(cfg.gapHours) || 3) * HOUR,
+            away: userGap !== null && userGap >= longGap,
             elapsed: duration(gap),
             sinceUser: userGap === null ? null : duration(userGap),
             staleUser: userGap !== null && userGap >= REOPEN_MINUTES * MIN,

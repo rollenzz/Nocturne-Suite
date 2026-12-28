@@ -42,7 +42,7 @@ export function trackContext(c,report){
  if(!prev||prev.is_system||(!prev.is_user&&report?.state!=='opener'))return;
  const state=Object.hasOwn(states,report?.state)?report.state:'skipped';
  pending.receipt={version:release,state};
- if(['call','brief','open','flex'].includes(report?.format))pending.receipt.format=report.format;
+ if(['call','brief','open','flex','contact','single'].includes(report?.format))pending.receipt.format=report.format;
  if(['format','prefix','suffix','parts','other'].includes(report?.match))pending.receipt.match=report.match;
 }
 export function contextLine(c){
@@ -52,7 +52,7 @@ export function contextLine(c){
  const t=m.swipe_info?.[slot]?.extra?.nocturne_context??m.extra?.nocturne_context;
  if(!t||t.slot!==slot||t.version!==release||!Object.hasOwn(states,t.state))return '';
  const parts=['Вариант '+(slot+1),states[t.state]];
- const formats={call:'оклик',brief:'короткая входящая',open:'свободная длина',flex:'по смыслу'};
+ const formats={call:'оклик',brief:'короткая входящая',open:'свободная длина',flex:'по смыслу',contact:'приветствие',single:'одна реплика'};
  if(Object.hasOwn(formats,t.format))parts.push(formats[t.format]);
  return parts.join(' · ');
 }

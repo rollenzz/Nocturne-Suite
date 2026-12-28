@@ -63,7 +63,12 @@ export function attachFormat(data,first,kind,last){
 
 // The latest service turn is the only one that asks for an opener. No
 // artificial response to the last inbound text, no topic roulette.
-export function opener(facts,retry){
- return ['[NOCTURNE:REOPEN] Новая исходящая реплика после перерыва. Последний обмен уже состоялся.',facts,retry,
-  'Пиши со своей стороны. Зачем тебе захотелось написать ей сейчас? Начни прямо с этого. Её последний ответ остаётся в силе.'].filter(Boolean).join(' ');
+export function opener(facts,retry,mode='open'){
+ const cue=mode==='contact'
+  ?'Если осталось срочное дело, спроси о нём прямо. В обычной ситуации всё сообщение — одно короткое приветствие в твоём стиле. На этом передай ей слово.'
+  :mode==='single'
+   ?'Одна короткая реплика со своей стороны. Скажи главное и дождись её ответа.'
+   :'Пиши со своей стороны. Одной реплики достаточно. Если поздоровался или позвал её, здесь можно остановиться.';
+ return ['[NOCTURNE:REOPEN] Ты пишешь первым после паузы. Нового сообщения от неё нет.',facts,
+  mode==='open'?retry:'','Мотив оставь за кадром. Прошлый обмен уже состоялся. Возвращайся к нему только по делу.',cue].filter(Boolean).join(' ');
 }

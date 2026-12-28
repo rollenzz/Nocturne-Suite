@@ -21,7 +21,13 @@ function sharedThread(refs){
 }
 const own='Если разговор о тебе, чем тебе хочется поделиться? Даже в привычном деле ты можешь передумать, промахнуться, захотеть чего-то другого. Одного интересного тебе момента бывает достаточно.';
 const stance='Если есть своя позиция, выскажи её и дай ей возразить. Ради спора спорить незачем.';
-const bid='Если тебе хочется именно её внимания, можешь попросить прямо. Такую реплику можно оставить совсем короткой.';
+const bid='Если хочется её внимания, достаточно просто позвать.';
+// One invitation to speak per request. A new session and a retry of an
+// overextended opener already have a purpose in the final service turn.
+export function openingMode(timing,count,developedDraft){
+ if(timing?.freshSession&&count===1)return 'contact';
+ return developedDraft?'single':'open';
+}
 export function initiative(refs,opened=false){
  const mine=refs.filter(r=>!r.m.is_user);
  if(opened&&refs.length>1&&refs.slice(0,2).every(r=>!r.m.is_user)){
@@ -35,13 +41,14 @@ export function initiative(refs,opened=false){
   return opened?stance:'Если она спросила о тебе, останься на своей теме. Чем ты сам доволен или недоволен? Оставь место её ответу.';
  }
  if(opened&&mine.length&&!clean(mine[0].m.mes).includes('?'))return bid;
- return opened?'Что изменилось у тебя за это время и почему тебе хочется обсудить это именно с ней? Можно начать с собственной спорной мысли.':own;
+ return opened?'Если есть что обсудить, начни с того, что тебя самого зацепило.':own;
 }
 
 // Offering a split is separate from recognising it at delivery time.
 // Never infer that a brief incoming message needs a brief explanation.
 export function dialoguePlan({input,previousSplit,refs,opened,retry,service}){
  if(service&&!opened)return {};
+ if(opened==='contact'||opened==='single')return {};
  if(opened)return {cue:initiative(refs,true)};
  const x=input?.extra;
  if(!input?.is_user||input.is_system||shortInput(input)||x?.media?.length||x?.file||x?.files?.length||

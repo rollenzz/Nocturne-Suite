@@ -34,7 +34,7 @@ export function draftProfile(row){
  const extended=more.length>=2&&more.every(developed);
  const sets=drafts.map(terms);
  const overlap=sets.slice(0,-1).some(a=>similar(a,sets.at(-1)));
- return {count:drafts.length,repeated:new Set(openings).size<openings.length,questionTail,extended,overlap};
+ return {count:drafts.length,developedDraft:developed(drafts.at(-1)),repeated:new Set(openings).size<openings.length,questionTail,extended,overlap};
 }
 export function retryCue(d){
  if(!d)return '';

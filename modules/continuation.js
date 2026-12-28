@@ -1,3 +1,4 @@
+import {openingMode} from './agency.js';
 import {opener} from './rhythm.js';
 import {episode,dialogueHead} from './presence.js';
 import {feedback} from './messenger-core.js';
@@ -14,8 +15,8 @@ export const REOPEN_REQUEST='[NOCTURNE:REOPEN] Она тебе пока ниче
 export const AWAY='От неё давно нет вестей.';
 export const SWIPE_REQUEST=REQUEST.replace('FOLLOWUP','RESWIPE');
 
-function silenceFacts(ctx,job){
- const e=episode(ctx,job.index,Date.now()),t=job.timing;
+function silenceFacts(ctx,job,e=episode(ctx,job.index,Date.now())){
+ const t=job.timing;
  const {workEnd}=scheduleState(ctx,new Date());
  const before=parseTimestamp(ctx.chat[job.index-1]?.send_date,ctx.timestampToMoment);
  return [
@@ -140,8 +141,9 @@ export function finalizeContinuation(ctx,data,dryRun=false){
   return false;
  }
  if(job.timing?.reopen&&!job.feedback&&dialogueHead(data.prompt)){
-  job.request=opener(silenceFacts(ctx,job),retryCue(job.drafts));
-  job.opener=true;
+  const frame=episode(ctx,job.index,Date.now());
+  job.opener=openingMode(job.timing,frame.count,job.drafts.developedDraft);
+  job.request=opener(silenceFacts(ctx,job,frame),retryCue(job.drafts),job.opener);
  }
  data.prompt=[...data.prompt,{role:'user',content:job.request}];
  job.applied=true;
@@ -157,5 +159,5 @@ export function verifyContinuation(ctx,data){
  diagnostic=labels[job.mode]+(verified?': подтверждён служебный ход в клиентском запросе. Проанализировано черновиков: '+job.drafts.count+'. Предыдущая реплика: '+anchorStatus(messages,job.anchor)+'.'+job.pause:': итоговый пользовательский ход не подтверждён в клиентском запросе.');
  return verified;
 }
-export function verifiedOpener(){return !!(job?.opener&&job.verified);}
+export function verifiedOpener(){return job?.verified ? job.opener || false : false;}
 export function followupDiagnostic(){return diagnostic;}

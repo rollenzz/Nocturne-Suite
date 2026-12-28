@@ -124,7 +124,7 @@ function init(){
         const report={};
         const noted=step('Presence',()=>applyPresence(context(),data,Date.now(),report));
         step('Turn format',()=>{
-            if(opened){report.state='opener';return;}
+            if(opened){report.state='opener';if(opened!=='open')report.format=opened;return;}
             if(!noted||!report.match||report.match==='service')return;
             const c=context(),end=c.chat.length-(data.type==='swipe'?1:0);
             const tail=data.messages.findLast(r=>r.role==='user'||r.role==='assistant');

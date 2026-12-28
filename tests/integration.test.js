@@ -229,3 +229,41 @@ test('A direct address, an explanation and reopening take different paths throug
   else assert.equal(receipt.format,kind);
  }
 });
+
+test('A new session gets a greeting without a second instruction to pick a topic or explain why',async t=>{
+ const instant=+new Date(2026,1,5,9,10);
+ t.mock.timers.enable({apis:['Date'],now:instant});
+ const emit=(key,...args)=>{for(const fn of handlers[key])fn(...args)};
+ ctx.chatId='test';setChatAllowed(ctx,true);
+ const s=ctx.extensionSettings.nocturne_suite;
+ s.time={enabled:true,characters:['sylus.png']};s.music.enabled=false;s.calendar={};
+ const run=async(type,gapHours,extra=false)=>{
+  const then=instant-gapHours*3600000;
+  const history=[{is_user:true,mes:'ok',send_date:then-60000},{is_user:false,mes:'bye',send_date:then}];
+  if(extra)history.push({is_user:false,mes:'again',send_date:then+1000});
+  ctx.chat=structuredClone(history);
+  if(type!=='normal')ctx.chat.push({is_user:false,send_date:instant-1000,mes:'REJECTED. '+'word '.repeat(42)});
+  emit('started',type,{},false);
+  if(type==='regenerate')ctx.chat.pop();
+  await hook(history.map((m,index)=>({...m,index})),8000,()=>{},type);
+  const d={prompt:[{role:'system',content:'[NOCTURNE:DIALOGUE]'},...history.map(m=>({role:m.is_user?'user':'assistant',content:m.mes}))]};
+  emit('after',d,false);
+  const api={messages:d.prompt,type,model:'gemini-3.6-flash',chat_completion_source:'vertexai'};
+  emit('request',api);
+  const content=JSON.stringify(api.messages);
+  assert.doesNotMatch(content,/REJECTED|Зачем тебе захотелось|почему тебе хочется|BUBBLE/);
+  const id=history.length;
+  ctx.chat[id]={is_user:false,mes:'Hi!',swipe_id:0,extra:{}};
+  emit('received',id,type);emit('end');
+  return {content,receipt:ctx.chat[id].extra.nocturne_context};
+ };
+ for(const type of ['normal','swipe','regenerate']){
+  const {content,receipt}=await run(type,7);
+  assert.match(content,/REOPEN.*одно короткое приветствие/);
+  assert.doesNotMatch(content,/её внимания|своей позиции|она подхватила|ты уже писал|смени начало/i);
+  assert.equal(receipt.state,'opener');assert.equal(receipt.format,'contact');
+ }
+ assert.equal((await run('normal',7,true)).receipt.format,undefined);
+ assert.equal((await run('normal',1)).receipt.format,undefined);
+ assert.equal((await run('swipe',1)).receipt.format,'single');
+});
