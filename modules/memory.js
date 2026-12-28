@@ -1,3 +1,5 @@
+import {changeLife,readLife,LIFE_KEY} from './offstage.js';
+import {enabled as messengerEnabled} from './messenger-core.js';
 import {suiteActive,scopeRevision,chatIdentity,chatAllowed,globallyEnabled,setChatAllowed,setGlobalEnabled} from './scope.js';
 import {mountTheme,refreshTheme} from './theme.js';
 import {mountStickers} from './stickers.js';
@@ -51,9 +53,37 @@ function discard(){
  pending=null;$('review-warning').hidden=true;$('review-warning').textContent='';
  $('summary').textContent='';$('drafts').replaceChildren();$('save').disabled=true;
 }
+let lifeError='',lifeBusy=false;
+function refreshLife(ctx,sc){
+  const deck=sc&&readLife(ctx);
+  const ready=sc&&messengerEnabled(ctx)&&ctx.chatMetadata&&typeof ctx.saveMetadata==='function';
+  const unavailable=!ready||generating()||busy||pending;
+  const stored=sc&&ctx.chatMetadata?.[LIFE_KEY];
+  $('life-create').textContent=lifeBusy?'Подожди…':deck?'Заменить мотивы':'Создать мотивы';
+  $('life-create').disabled=!!unavailable||typeof ctx.generateRaw!=='function';
+  $('life-remove').hidden=!stored;
+  $('life-remove').disabled=!!unavailable;
+  $('life-state').textContent=lifeError||(!ready?'Нужен личный чат с Nocturne и мессенджером.':deck?'Сохранено в этом чате · '+new Date(deck.created).toLocaleDateString('ru'):'Без набора используются темы переписки.');
+  const preview=$('life-preview');
+  preview.hidden=!deck;
+  if(!deck)preview.open=false;
+  const text=deck?deck.motives.map(item=>item.want+' '+item.tension).join('\n\n'):'';
+  if($('life-text').textContent!==text)$('life-text').textContent=text;
+}
+async function editLife(remove){
+  const c=context(),sc=scope(c);
+  if(!sc||!messengerEnabled(c)||busy||pending||generating())return;
+  if(remove&&!confirm('Убрать мотивы из этого чата? Переписка останется.'))return;
+  if(!remove&&readLife(c)&&!confirm('Заменить мотивы одним платным запросом? Прежний набор будет заменён только после успешного ответа.'))return;
+  busy=lifeBusy=true;lifeError='';$('life-preview').open=false;refresh();
+  try{await changeLife(context,remove);}
+  catch(e){if(same(sc,scope(context())))lifeError=e.message;}
+  finally{busy=lifeBusy=false;refresh();}
+}
 function refresh(){
   if(!panel)return;
   const ctx=context(),sc=scope(ctx);
+  refreshLife(ctx,sc);
   const plan=sc?(pending||selection(ctx)):null,mark=sc&&marks(ctx).at(-1);
   const count=plan?.rows.length||0;
   $('scope').textContent=sc?(config(ctx).books[sc.avatar]||'Лорбук появится при первом сохранении'):'Нет активного чата';
@@ -275,6 +305,13 @@ export function initMemory(){
   <p data-nm="status" role="status"></p>
   <div data-nm="drafts"></div>
   <button type="button" class="menu_button" data-nm="save" disabled>Сохранить выбранные воспоминания</button><button type="button" class="menu_button" data-nm="discard" disabled>Отменить черновик</button>
+  <details><summary>За кадром</summary>
+  <p>Личные затеи, спорные взгляды и желания персонажа. Их можно оставить в секрете до разговора.</p>
+  <small>Один платный запрос к активной модели по имени, описанию и характеру из карточки. Переписку в этот запрос Nocturne не добавляет. Автообновления нет. Набор хранится в метаданных чата и входит в экспорт.</small>
+  <p><small data-nm="life-state" role="status"></small></p>
+  <button type="button" class="menu_button" data-nm="life-create">Создать мотивы</button>
+  <details data-nm="life-preview" hidden><summary>Показать мотивы · спойлеры</summary><p data-nm="life-text" style="white-space:pre-line;overflow-wrap:anywhere"></p></details>
+  <button type="button" class="menu_button" data-nm="life-remove" hidden>Убрать мотивы</button></details>
   <details><summary>Сохранённые воспоминания</summary><small data-nm="scope"></small>
   <label>Лорбук памяти <select data-nm="book" class="text_pole"></select></label>
   <button type="button" class="menu_button" data-nm="reload">Обновить список и записи</button>
@@ -306,6 +343,8 @@ export function initMemory(){
   selectTab('memory');
   const mountWand=()=>{const menu=document.querySelector('#extensionsMenu');if(!menu||document.getElementById('nocturne-wand'))return;const item=document.createElement('div');item.id='nocturne-wand';item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.setAttribute('role','button');item.innerHTML='<div class="fa-solid fa-moon extensionsMenuExtensionButton" aria-hidden="true"></div><span>Nocturne Suite</span>';item.addEventListener('click',open);item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.append(item);refreshScopeUI();};
   mountWand();const ctx0=context();if(ctx0.eventTypes.APP_READY)ctx0.eventSource.on(ctx0.eventTypes.APP_READY,mountWand);
+  $('life-create').onclick=()=>editLife(false);
+  $('life-remove').onclick=()=>editLife(true);
   $('recent').onclick=analyze;
   $('reload').onclick=loadArchive;$('search').oninput=renderArchive;$('discard').onclick=()=>{discard();status('Черновик отменён. Отсчёт не изменился.');refresh();};
   $('book').onchange=async()=>{const ctx=context(),sc=scope(ctx);if(!sc||busy||pending)return;const name=$('book').value;if(name)config(ctx).books[sc.avatar]=name;else delete config(ctx).books[sc.avatar];ctx.saveSettingsDebounced();await loadArchive();};
@@ -315,8 +354,8 @@ export function initMemory(){
   $('save').addEventListener('click',save);
   const ctx=context(),on=(key,fn)=>{if(ctx.eventTypes[key])ctx.eventSource.on(ctx.eventTypes[key],fn);};
   window.addEventListener('nocturne:scope-changed',()=>{loadSeq++;discard();savedEntries=[];renderArchive();status(suiteActive(context())?'Nocturne включён.':'Nocturne приостановлен.');refresh();refreshScopeUI();if(dlg.open&&suiteActive(context()))loadArchive();});
-  on('CHAT_CHANGED',()=>{refreshScopeUI();discard();savedEntries=[];renderArchive();status('');refresh();if(dlg.open)loadArchive();});
-  on('MAIN_API_CHANGED',()=>{discard();status('');refresh();});
+  on('CHAT_CHANGED',()=>{lifeError='';$('life-preview').open=false;refreshScopeUI();discard();savedEntries=[];renderArchive();status('');refresh();if(dlg.open)loadArchive();});
+  on('MAIN_API_CHANGED',()=>{lifeError='';discard();status('');refresh();});
   // Read ST's live state rather than latching GENERATION_STARTED (also emitted on dry runs).
   const deferRefresh=()=>{refresh();setTimeout(refresh,100);};
   for(const event of ['GENERATION_STARTED','GENERATION_AFTER_COMMANDS','GENERATION_ENDED','GENERATION_STOPPED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_SWIPED','MESSAGE_EDITED','CHARACTER_SELECTED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,deferRefresh);

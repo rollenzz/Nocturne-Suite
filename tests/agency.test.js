@@ -82,7 +82,8 @@ test('A possible shared topic requires multiple echoes of a character contributi
 });
 test('Reopening makes room for an opinion or a small bid based on selected turns',()=>{
  const askBack=refs(say('Первый?'),ask('Да'),say('Второй?'));
- assert.match(initiative(askBack,true),/позиция/);
+ assert.match(initiative(askBack,true),/позици/);
+ assert.equal(initiative(askBack,true),initiative(refs(say('Первый.'),ask('Да'),say('Второй.')),true));
  assert.match(initiative(refs(ask('Да'),say('Точно.')),true),/внимания/);
  assert.match(initiative(refs(say('Первый'),say('Второй')),true),/без требования/);
  assert.deepEqual(dialoguePlan({service:true,refs:askBack}),{});

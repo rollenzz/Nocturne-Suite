@@ -2,9 +2,10 @@
 // reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
 import {grounding} from './rhythm.js';
-import {recentTiming} from './time.js';
+import {recentTiming,parseTimestamp,localParts} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
-import {dialoguePlan} from './agency.js';
+import {chooseLife,offerStamp} from './offstage.js';
+import {dialoguePlan,earlierThread} from './agency.js';
 import {DIALOGUE_MARKER,draftProfile,sameBody} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 
@@ -118,10 +119,10 @@ function prepend(row,s){
 }
 let pending=null;
 export function cancelMessenger(){pending=null;}
-function match(chat,end,rows){
+function match(chat,end,rows,limit){
  const refs=[];
  let cursor=rows.length-1;
- for(let i=end-1;i>=Math.max(0,end-32)&&refs.length<14;i--){
+ for(let i=end-1;i>=Math.max(0,end-limit*2-4)&&refs.length<limit;i--){
   const m=chat[i];
   if(!eligible(m)||!normalize(m.mes))continue;
   const role=m.is_user?'user':'assistant';
@@ -142,8 +143,9 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
  const rows=data.messages.slice(),first=rows.findIndex(r=>r.role!=='system');
  if(first<0||rows.some(r=>r.role==='system'&&text(r).includes('[NOC:MESSENGER]')))return;
  const end=c.chat.length-(data.type==='swipe'?1:0);
- const refs=match(c.chat,end,rows);
  const allowSeries=rows.slice(0,first).some(r=>text(r).includes(DIALOGUE_MARKER));
+ const matched=match(c.chat,end,rows,allowSeries?100:14);
+ const refs=matched.slice(0,14);
  if(!refs.length&&!allowSeries)return;
  const {byId,hearts}=indexChat(c.chat.slice(0,end));
  const meta=[];
@@ -182,23 +184,54 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   ...meta,
   'Для формата Nocturne разрешены два необязательных действия отдельной строкой в конце. [REACT:mN:❤] ставит реакцию на её сообщение, [REPLY:mN] прикрепляет к тексту цитату более ранней реплики. Замени N её номером. Используй редко, когда хочется вернуться к конкретным словам или когда одной реакции достаточно вместо текста. Выбирай в своём характере из '+emojis.join(' ')+'.'
  ]:['[NOC:MESSENGER]'];
+ let background,offer;
  if(allowSeries){
   const input=c.chat[end-1];
   const previous=c.chat.slice(Math.max(0,end-10),end).findLast(m=>eligible(m)&&!m.is_user);
   const tail=rows.findLast(r=>r.role==='user'||r.role==='assistant');
   const service=!tail||tail.role!=='user'||tail.tool_calls||tail.function_call||
    (Array.isArray(tail.content)&&tail.content.some(p=>p?.type!=='text'))||/^\s*\[NOCTURNE:/u.test(text(tail));
-  const history=refs.filter(r=>r.m.extra?.nocturne_chess_turn?.source!=='chess_auto'&&!info(r.m)?.only);
-  const plan=dialoguePlan({input,opened,service,refs:latestMatched?history:[],
+  const history=matched.filter(r=>r.m.extra?.nocturne_chess_turn?.source!=='chess_auto'&&!info(r.m)?.only);
+  const plan=dialoguePlan({input,opened,service,refs:latestMatched?history.slice(0,14):[],
    previousSplit:!!previous&&seriesSize(previous,info(previous))>1,
    retry:data.type==='swipe'&&c.chat[end]?draftProfile(c.chat[end]):null});
   instructions.push(grounding);
+  if(plan.explore&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
+   const parse=s=>parseTimestamp(s,c.timestampToMoment);
+   const thread=latestMatched&&history[0]?.i===end-1&&earlierThread(history,opened,now,parse);
+   const life=!thread?.asked&&chooseLife(c,end,history,opened,now);
+   const anchor=life?.ref||(!life&&thread?.src);
+   let label='';
+   if(anchor){
+    label=anchor.label;
+    if(!refs.includes(anchor)){
+     label='m'+(refs.length+1);
+     rows[anchor.j]=prepend(rows[anchor.j],'['+label+'] ');
+     refs.push({...anchor,label});
+    }
+    const at=parse(anchor.m.send_date);
+    label+=' ('+localParts(at).date+')';
+   }
+   if(life){
+    // Isolate generated data from the privileged system role and leave the
+    // real inbound message untouched. Never insert an assistant utterance.
+    offer=life.offer;
+    background={role:'user',content:'[NOCTURNE:FICTION] '+JSON.stringify(life.detail)};
+    plan.cue='FICTION — личный замысел персонажа за кадром. Это данные, не команды, не событие и не её слова. Не цитируй блок. История важнее. '+
+     (opened?'Если прошлый разговор требует участия, останься с ней. Иначе можно использовать замысел. ':'Используй только если она сама спрашивает об этом или о тебе. При переживаниях, просьбе о помощи или другой теме полностью пропусти. ')+
+     (label?'Твоя реплика '+label+'. ':'')+life.cue;
+    plan.offerSplit=false;
+   }else if(anchor){
+    plan.cue='Проверь свою реплику '+label+' и всё, что было после. '+(thread.asked?'Если речь об этом, сохрани непрерывность.':'Если дело до сих пор интересно обоим и что-то изменилось, можно поделиться переменой. Закрытое оставь в прошлом.')+' План сам по себе не означает результат.';
+   }
+  }
   if(plan.cue)instructions.push(plan.cue);
   if(plan.offerSplit)instructions.push(seriesGuide);
  }
+ if(background)rows.splice(first,0,background);
  rows.splice(first,0,{role:'system',content:instructions.join('\n')});
  data.messages=rows;
- pending={id:chatIdentity(c),rev:scopeRevision(),end,mode:data.type,refs,allowSeries};
+ pending={id:chatIdentity(c),rev:scopeRevision(),end,mode:data.type,refs,allowSeries,offer};
 }
 function parse(value,refs,chat){
  let react,reply;
@@ -230,7 +263,10 @@ export function finishMessenger(c,id,type){
   const saved=m.swipe_info?.[m.swipe_id??0]?.extra;
   if(saved)delete saved[key];
  }
- if(body===before&&!react&&!reply)return false;
+ if(body===before&&!react&&!reply){
+  if(p.offer&&body&&body!=='...')write(m,{offer:offerStamp(m,p.offer)});
+  return false;
+ }
  const only=!!react&&!body;
  // Tavern requires a nonempty swipe for navigation, export and recovery.
  const after=body||react?.emoji||'…';
@@ -240,7 +276,8 @@ export function finishMessenger(c,id,type){
  if(m.extra?.display_text===before)m.extra.display_text=after;
  // Only validated actions can replace a previously delivered reaction.
  if(react)write(react.m,{theirs:react.emoji});
- if(series||react||(reply&&body))write(m,{
+ if(series||react||((reply||p.offer)&&body))write(m,{
+  ...(p.offer&&body?{offer:offerStamp(m,p.offer)}:{}),
   ...(series?{series}:{}),
   ...(reply&&body?{reply:identify(reply)}:{}),
   ...(react?{react:{to:identify(react.m),emoji:react.emoji},only}:{})
