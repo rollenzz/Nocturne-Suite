@@ -4,7 +4,8 @@
 import {grounding} from './rhythm.js';
 import {recentTiming} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
-import {DIALOGUE_MARKER} from './variation.js';
+import {dialoguePlan} from './agency.js';
+import {DIALOGUE_MARKER,draftProfile,sameBody} from './variation.js';
 import {suiteActive,chatIdentity,scopeRevision} from './scope.js';
 
 export const emojis=Object.freeze(['❤','😏','😂','🥺','😭','💋','👍🏻','👎🏻','😡','😎']);
@@ -128,14 +129,14 @@ function match(chat,end,rows){
    const r=rows[j];
    if(r.role!==role||r.name?.startsWith('example_')||r.tool_calls)continue;
    const body=normalize(text(r)),value=normalize(m.mes);
-   if(body!==value&&!body.endsWith(': '+value))continue;
+   if(!sameBody(body,value))continue;
    refs.push({i,j,m,stamp:stamp(m),value:m.mes,label:'m'+(refs.length+1)});
    cursor=j-1;break;
   }
  }
  return refs;
 }
-export function prepareMessenger(c,data,now=Date.now()){
+export function prepareMessenger(c,data,now=Date.now(),opened=false){
  if(!modes.has(data?.type)||data.json_schema||c.mainApi!=='openai'||!enabled(c)||!Array.isArray(data.messages))return;
  pending=null;
  const rows=data.messages.slice(),first=rows.findIndex(r=>r.role!=='system');
@@ -155,7 +156,7 @@ export function prepareMessenger(c,data,now=Date.now()){
   let prefix=label==='m1'&&latestMatched?'':'['+label+'] ';
   if(v){
    const size=allowSeries?seriesSize(m,v):1;
-   if(size>1)meta.push(label+' — серия из '+size+' реплик за одну отправку');
+   if(size>1&&latestMatched&&label==='m1')meta.push(label+' — серия из '+size+' реплик за одну отправку');
    if(v.only&&v.react?.emoji===normalizeEmoji(m.mes))meta.push(label+' — твоя реакция без отдельной реплики');
    if(savedEmoji(v.mine))meta.push('Её реакция на '+label+' '+savedEmoji(v.mine)+(incoming?.index===i?' (последний отклик)':''));
    if(hearts.has(v.id))meta.push('Твоя реакция на '+label+' '+hearts.get(v.id));
@@ -181,7 +182,20 @@ export function prepareMessenger(c,data,now=Date.now()){
   ...meta,
   'Для формата Nocturne разрешены два необязательных действия отдельной строкой в конце. [REACT:mN:❤] ставит реакцию на её сообщение, [REPLY:mN] прикрепляет к тексту цитату более ранней реплики. Замени N её номером. Используй редко, когда хочется вернуться к конкретным словам или когда одной реакции достаточно вместо текста. Выбирай в своём характере из '+emojis.join(' ')+'.'
  ]:['[NOC:MESSENGER]'];
- if(allowSeries)instructions.push(grounding,seriesGuide);
+ if(allowSeries){
+  const input=c.chat[end-1];
+  const previous=c.chat.slice(Math.max(0,end-10),end).findLast(m=>eligible(m)&&!m.is_user);
+  const tail=rows.findLast(r=>r.role==='user'||r.role==='assistant');
+  const service=!tail||tail.role!=='user'||tail.tool_calls||tail.function_call||
+   (Array.isArray(tail.content)&&tail.content.some(p=>p?.type!=='text'))||/^\s*\[NOCTURNE:/u.test(text(tail));
+  const history=refs.filter(r=>r.m.extra?.nocturne_chess_turn?.source!=='chess_auto'&&!info(r.m)?.only);
+  const plan=dialoguePlan({input,opened,service,refs:latestMatched?history:[],
+   previousSplit:!!previous&&seriesSize(previous,info(previous))>1,
+   retry:data.type==='swipe'&&c.chat[end]?draftProfile(c.chat[end]):null});
+  instructions.push(grounding);
+  if(plan.cue)instructions.push(plan.cue);
+  if(plan.offerSplit)instructions.push(seriesGuide);
+ }
  rows.splice(first,0,{role:'system',content:instructions.join('\n')});
  data.messages=rows;
  pending={id:chatIdentity(c),rev:scopeRevision(),end,mode:data.type,refs,allowSeries};

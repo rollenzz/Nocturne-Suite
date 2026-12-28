@@ -120,9 +120,7 @@ function init(){
         step('Turn',()=>prepareTurn(context(),data));
         let opened=false;
         step('Follow-up check',()=>{opened=verifyContinuation(context(),data)&&verifiedOpener();});
-        step('Reactions',()=>prepareMessenger(context(),data));
-        step('Prefix panel',()=>showPrefix(context(),document.getElementById(PANEL)));
-        step('Day tags',()=>{if(active(context()))trackDayTags(attachDays(context(),data));});
+        // Inspect the original input before quote prefixes and calendar labels.
         const report={};
         const noted=step('Presence',()=>applyPresence(context(),data,Date.now(),report));
         step('Turn format',()=>{
@@ -130,9 +128,12 @@ function init(){
             if(!noted||!report.match||report.match==='service')return;
             const c=context(),end=c.chat.length-(data.type==='swipe'?1:0);
             const tail=data.messages.findLast(r=>r.role==='user'||r.role==='assistant');
-            const kind=directFormat(c,c.chat[end-1],tail,report.match);
-            if(kind&&attachFormat(data,data.messages.findIndex(r=>r.role!=='system'),kind))report.format=kind;
+            const last=c.chat[end-1],kind=directFormat(c,last,tail,report.match);
+            if(kind&&attachFormat(data,data.messages.findIndex(r=>r.role!=='system'),kind,last))report.format=kind;
         });
+        step('Reactions',()=>prepareMessenger(context(),data,Date.now(),opened));
+        step('Prefix panel',()=>showPrefix(context(),document.getElementById(PANEL)));
+        step('Day tags',()=>{if(active(context()))trackDayTags(attachDays(context(),data));});
         step('Receipt',()=>trackContext(context(),noted?report:null));
     });
     on('MESSAGE_RECEIVED',(i,type)=>{

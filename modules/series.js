@@ -1,6 +1,6 @@
 // One generated variant, with optional, explicit sends. The model picks the
 // boundaries. Persist only paragraph counts, never markup or duplicate text.
-export const seriesGuide='Ты можешь отправить одно сообщение или несколько подряд. Если одну реплику ты бы уже отправил, а вторую тут же дописал сам, поставь между ними [[BUBBLE]] на отдельной строке. В серии две или три самостоятельные реплики. Обычные абзацы оставляй внутри одного сообщения. Если ждёшь её реакции, остановись.';
+export const seriesGuide='Только если после отправки возникла самостоятельная приписка вдогонку, отдели её строкой [[BUBBLE]].';
 
 const paragraphs=s=>s.split(/\r?\n(?:[ \t]*\r?\n)+/u);
 const marker=/^[ \t]*\[\[BUBBLE\]\][ \t]*\r?$/imu;

@@ -3,22 +3,47 @@
 export function clean(value){
  return typeof value==='string'?value.replace(/^[\s\S]*?<\/think>/i,'').replace(/^\s*<think>/i,'').replace(/\s+/g,' ').trim():'';
 }
-function opening(t){
- const w=clean(t).toLowerCase().replace(/ё/g,'е').replace(/\[sticker:[^\]]+\]/gi,'').match(/[\p{L}\p{N}]+/gu)||[];
- return w.length>=2?w.slice(0,2).join(' '):'';
+// Allow a display-name prefix and a formatter capitalising the first
+// letter. No fuzzy matches or unmatched content after the message.
+const foldInitial=s=>s.replace(/^\p{L}/u,c=>c.toLowerCase());
+export function sameBody(value,source){
+ if(!source)return false;
+ const offset=value.length-source.length;
+ if(offset!==0&&(offset<=2||value.slice(offset-2,offset)!==': '))return false;
+ return foldInitial(value.slice(offset))===foldInitial(source);
 }
+const prose=s=>clean(s).replace(/\[(?:STICKER|REACT|REPLY):[^\]]+\]/gi,'').trim();
+const words=s=>prose(s).toLowerCase().replace(/ё/g,'е').match(/[\p{L}\p{N}]+/gu)||[];
+export function terms(s){
+ return new Set(words(s).filter(x=>x.length>=5).map(x=>x.slice(0,5)));
+}
+function similar(a,b){
+ if(Math.min(a.size,b.size)<5)return false;
+ let shared=0;
+ for(const t of a)if(b.has(t))shared++;
+ return shared>=3&&shared>=Math.min(a.size,b.size)*0.25;
+}
+// A repeated shape is a signal to stop prompting for extra sends.
+// It is not a limit on the next answer.
+export const developed=s=>words(s).length>=32&&/[.!?…]\s+\S/u.test(prose(s));
 export function draftProfile(row){
- const drafts=[...new Set([...(Array.isArray(row.swipes)?row.swipes.slice(-12):[]),row.mes].map(clean).filter(x=>x&&x!=='...'))].slice(-5);
- const openings=drafts.map(opening).filter(Boolean);
- // Distinct openings can still all hand the conversation back with
- // a second, unsolicited question. Measure form only, never store texts.
- const more=drafts.slice(-3).map(s=>s.replace(/\[(?:STICKER|REACT|REPLY):[^\]]+\]/gi,'').trim());
+ const drafts=[...new Set([...(Array.isArray(row.swipes)?row.swipes.slice(-12):[]),row.mes].map(prose).filter(x=>x&&x!=='...'))].slice(-5);
+ const openings=drafts.map(words).filter(w=>w.length>=2).map(w=>w.slice(0,2).join(' '));
+ const more=drafts.slice(-3);
  const questionTail=more.length>=2&&more.every(s=>/[.!?…]\s+[^.!?…]+\?+["»)]*$/u.test(s));
- return {count:drafts.length,repeated:new Set(openings).size<openings.length,questionTail};
+ const extended=more.length>=2&&more.every(developed);
+ const sets=drafts.map(terms);
+ const overlap=sets.slice(0,-1).some(a=>similar(a,sets.at(-1)));
+ return {count:drafts.length,repeated:new Set(openings).size<openings.length,questionTail,extended,overlap};
 }
 export function retryCue(d){
- if(d?.questionTail)return 'В нескольких вариантах подряд после первой мысли шёл встречный вопрос. Если суть уже сказана, закончи на ней.';
- return d?.repeated?'Прошлые варианты этой реплики начинались одинаково. Зайди с другой стороны.':'';
+ if(!d)return '';
+ const shifts=[];
+ if(d.repeated)shifts.push('Начни с самой мысли, пропусти вводную реакцию и пересказ её слов.');
+ if(d.overlap)shifts.push('Сохрани факты переписки, пересмотри саму догадку или свой выбор.');
+ if(d.questionTail)shifts.push('В конце уже повторялся встречный вопрос. Если суть сказана, закончи на ней.');
+ else if(d.extended)shifts.push('Уже были развёрнутые варианты. Если это игра репликами, попробуй оставить только первую живую реакцию, вплоть до слова.');
+ return shifts.join(' ');
 }
 
 export const DIALOGUE_MARKER='[NOCTURNE:DIALOGUE]';

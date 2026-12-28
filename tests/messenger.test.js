@@ -162,7 +162,9 @@ test('feedback follows the actual turn, can be removed, and does not repeat on a
 });
 
 test('One generated series is one variant, keeps actions and survives a round trip',()=>{
- const c=setup(),d=request(c);
+ const c=setup();
+ c.chat[2].mes='Расскажи мне об этом поподробнее';
+ const d=request(c);
  d.messages[0].content='[NOCTURNE:DIALOGUE]';
  prepareMessenger(c,d);
  assert.equal(JSON.stringify(d.messages).split('[[BUBBLE]]').length,2);
@@ -190,7 +192,7 @@ test('Unmatched history still permits series without granting reactions or quote
  const c=setup(),d=request(c);
  d.messages=[{role:'system',content:'[NOCTURNE:DIALOGUE]'},{role:'user',content:'edited input'}];
  prepareMessenger(c,d);
- assert.match(d.messages[1].content,/\[\[BUBBLE\]\]/);
+ assert.doesNotMatch(d.messages[1].content,/\[\[BUBBLE\]\]/);
  assert.doesNotMatch(d.messages[1].content,/REACT|REPLY/);
  const m=receive(c,'Раз\n[[BUBBLE]]\nДва\n[[BUBBLE]]\nТри');
  assert.deepEqual(info(m).series,[1,1,1]);

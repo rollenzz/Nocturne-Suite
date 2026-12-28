@@ -1,3 +1,4 @@
+import {sameBody} from './variation.js';
 const MIN = 60000;
 const HOUR = 60 * MIN;
 // This interval controls empty sends only. The history marker cutoff is independent.
@@ -205,7 +206,7 @@ export function attachDays(ctx,data,now=Date.now()){
    const m=chat[i];
    if(!m||m.is_system||m.is_user!==(r.role==='user'))continue;
    const body=plain(m.mes);
-   if(!body||(text!==body&&!text.endsWith(': '+body)))continue;
+   if(!body||!sameBody(text,body))continue;
    cursor=i-1;
    const ms=parseTimestamp(m.send_date,ctx.timestampToMoment);
    if(ms!==null&&ms<=now&&!(i===0&&!m.is_user))links.push({j,n:day(ms),i,terms:body.toLowerCase().match(wordRE)||[]});
