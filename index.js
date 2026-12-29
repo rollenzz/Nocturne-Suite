@@ -1,3 +1,4 @@
+import {clearPhotoTurn,preparePhoto,finishPhoto} from './modules/photos.js';
 import {applyFormat} from './modules/rhythm.js';
 import {applyPresence} from './modules/presence.js';
 import {initChess,staleChessComment} from './modules/chess.js';
@@ -49,7 +50,7 @@ function applyTime(ctx,chat,type) {
     refreshPanel();
     return data.followup;
 }
-function clearSuite(ctx=context()){cancelTurn();clearTime(ctx);clearCalendar(ctx);clearStickers(ctx);clearMusic(ctx);clearContinuation(ctx);}
+function clearSuite(ctx=context()){clearPhotoTurn();cancelTurn();clearTime(ctx);clearCalendar(ctx);clearStickers(ctx);clearMusic(ctx);clearContinuation(ctx);}
 globalThis.nocturneSuiteGenerationInterceptor=async function(chat, _contextSize, _abort, type) {
     const ctx=context(),id=chatIdentity(ctx),rev=scopeRevision();
     const valid=()=>suiteActive(context())&&chatIdentity(context())===id&&scopeRevision()===rev;
@@ -113,7 +114,7 @@ function init(){
     initMessenger(on);
     on('WORLDINFO_ENTRIES_LOADED',groups=>filterMemoryLore(context(),groups));
     window.addEventListener('nocturne:scope-changed',()=>{clearSuite();refreshPanel();});
-    on('GENERATION_STARTED',(type,options,dryRun)=>{if(!dryRun){cancelTurn();}clearTime();clearCalendar();clearStickers();clearMusic();if(!dryRun)beginContinuation(context(),type,options,false,document.querySelector('#send_textarea')?.value??'');});
+    on('GENERATION_STARTED',(type,options,dryRun)=>{if(!dryRun){cancelTurn();clearPhotoTurn();}clearTime();clearCalendar();clearStickers();clearMusic();if(!dryRun)beginContinuation(context(),type,options,false,document.querySelector('#send_textarea')?.value??'');});
     on('GENERATE_AFTER_DATA',(data,dryRun)=>{if(suiteActive(context()))finalizeContinuation(context(),data,dryRun);});
     on('CHAT_COMPLETION_SETTINGS_READY',data=>{
         if(!suiteActive(context()))return;
@@ -136,6 +137,7 @@ function init(){
         });
         step('Reactions',()=>{report.near=prepareMessenger(context(),data,Date.now(),opened);});
         step('Prefix panel',()=>showPrefix(context(),document.getElementById(PANEL)));
+        step('Photo',()=>preparePhoto(context(),data,report));
         step('Day tags',()=>{if(active(context()))trackDayTags(attachDays(context(),data));});
         step('Receipt',()=>trackContext(context(),noted?report:null));
     });
@@ -143,11 +145,12 @@ function init(){
         try{finishTurn(context(),i,type);}catch{console.warn('[Nocturne] Reply format check skipped.');}
     });
     on('MESSAGE_RECEIVED',(i,type)=>{
+        try{void finishPhoto(context,i,type);}catch{console.warn('[Nocturne] Photo skipped.');}
         try{const c=context();if(finishMessenger(c,i,type))startDelivery(c.chat[i]);}catch{console.warn('[Nocturne] Messenger skipped.');}
     });
     initChess(on);
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'ended');});
-    on('GENERATION_STOPPED',()=>{cancelTurn();clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'stopped');});
+    on('GENERATION_STOPPED',()=>{clearPhotoTurn();cancelTurn();clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'stopped');});
     for(const event of ['CHAT_CHANGED','MAIN_API_CHANGED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,()=>{clearSuite();refreshPanel();});
     for(const event of ['MESSAGE_SWIPED','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_SENT'])on(event,()=>refreshPanel());
     on('APP_READY',()=>{mount();refreshPanel();});

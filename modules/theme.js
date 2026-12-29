@@ -1,3 +1,4 @@
+import {bindPortrait,photoStatus} from './photos.js';
 import {BEACONS,collectMessages,locateBeacon} from './memory-core.js';
 import {emojis,quickEmoji,displayEmoji} from './messenger-core.js';
 import {renderMessenger,deferTools} from './messenger.js';
@@ -6,7 +7,7 @@ import {mountMusic} from './music.js';
 import {parseTimestamp,localParts} from './time.js';
 // Presentation only: never alters a saved message or an API request.
 const ctx=()=>globalThis.SillyTavern.getContext();
-export const DEFAULT_THEME={enabled:true,messenger:true,quickEmoji:emojis[0],avatars:false,animations:true,timestamps:true,userColor:'#551616',characterColor:'#303033',background:'#141416'};
+export const DEFAULT_THEME={enabled:true,messenger:true,photos:false,quickEmoji:emojis[0],avatars:false,animations:true,timestamps:true,userColor:'#551616',characterColor:'#303033',background:'#141416'};
 function config(c=ctx()){
  const root=c.extensionSettings;root.nocturne_suite??={};root.nocturne_suite.theme??={cards:{}};
  root.nocturne_suite.theme.cards??={};
@@ -177,6 +178,7 @@ export function refreshTheme(reset=false){
  syncThemeClasses(sc);
  scheduleLayout();
  if(root){
+  photoStatus(root,c);
   root.querySelector('[data-theme-scope]').textContent=sc?'Карточка: '+sc.name:'Открой личный чат персонажа.';
   for(const input of root.querySelectorAll('[data-theme-key]')){
    input.disabled=!sc;const value=sc?.settings[input.dataset.themeKey]??DEFAULT_THEME[input.dataset.themeKey];
@@ -196,6 +198,11 @@ export function mountTheme(parent){
  <label class="checkbox_label"><span>Показывать аватарки</span><input type="checkbox" data-theme-key="avatars"></label>
  <label class="checkbox_label"><span>Анимации сообщений</span><input type="checkbox" data-theme-key="animations"></label>
  <label class="checkbox_label"><span>Время под сообщениями</span><input type="checkbox" data-theme-key="timestamps"></label>
+ </div><h3>Фото в переписке</h3><div class="noc-settings-group">
+ <label class="checkbox_label"><span>Может сам присылать фото</span><input type="checkbox" data-theme-key="photos"></label>
+ <label>Портрет для селфи <input type="file" accept="image/*" data-photo-file></label>
+ <label>Запросов в месяц для всех чатов <input type="number" min="0" max="999" step="1" data-photo-limit></label>
+ <small data-photo-status role="status"></small>
  </div><h3>Цвета</h3><div class="noc-settings-group noc-color-group">
  <label>Мои сообщения<input type="color" data-theme-key="userColor"></label>
  <label>Сообщения персонажа<input type="color" data-theme-key="characterColor"></label>
@@ -204,6 +211,7 @@ export function mountTheme(parent){
  <button type="button" class="menu_button" data-theme-reset>Восстановить цвета и оформление</button>
  <small>Настройки отдельны для каждой карточки. Отключение возвращает стандартный вид Tavern. Нажми на бабл, чтобы открыть редактирование и служебные действия. Старый экспериментальный Custom CSS необходимо удалить вручную.</small>`;
  parent.append(root);mountMusic(root);
+ bindPortrait(root,ctx);
  for(const input of root.querySelectorAll('[data-theme-key]'))input.addEventListener('change',()=>{
   const c=ctx(),sc=current(c);if(!sc)return;
   config(c).cards[sc.id]={...sc.settings,[input.dataset.themeKey]:input.type==='checkbox'?input.checked:input.value};
