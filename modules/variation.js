@@ -51,15 +51,39 @@ function echoesEnding(drafts){
   return common>=2&&common>=Math.min(a.size,b.size)*0.3;
  }));
 }
-export function draftProfile(row){
+// Detect a closing borrowed from an earlier delivered turn even when the
+// alternatives to the current reply differ. Only compare the closing section
+// following a substantive response. A match never reproduces the text.
+function closingPhrases(value){
+ if(typeof value!=='string')return [];
+ const visible=prose(value);
+ const sentences=visible.split(/[.!?…]+\s+/u);
+ if(sentences.length<2)return [];
+ const tail=words(sentences.slice(1).slice(-2).join(' ')).slice(-32);
+ const phrases=[];
+ for(let i=0;i+4<=tail.length;i++){
+  const group=tail.slice(i,i+4);
+  if(group.filter(word=>word.length>=4).length>=2)phrases.push(group.join(' '));
+ }
+ return phrases;
+}
+function echoesHistory(drafts,history){
+ if(!history?.length)return false;
+ const phrases=new Set(drafts.slice(-4).flatMap(closingPhrases));
+ if(!phrases.size)return false;
+ return history.some(message=>message?.is_user===false&&!message.is_system&&
+  closingPhrases(message.mes).some(phrase=>phrases.has(phrase)));
+}
+export function draftProfile(row,history){
  const drafts=[...new Set([...(Array.isArray(row.swipes)?row.swipes.slice(-12):[]),row.mes].map(prose).filter(x=>x&&x!=='...'))].slice(-5);
  const openings=drafts.map(words).filter(w=>w.length>=2).map(w=>w.slice(0,2).join(' '));
  const more=drafts.slice(-3);
  const questionTail=more.length>=2&&more.every(s=>/[.!?…]\s+[^.!?…]+\?+["»)]*$/u.test(s));
  const extended=more.length>=2&&more.every(developed);
+ const historyEnding=echoesHistory(drafts,history);
  const sets=drafts.map(terms);
  const overlap=sets.slice(0,-1).some(a=>similar(a,sets.at(-1)));
- return {count:drafts.length,developedDraft:developed(drafts.at(-1)),repeated:new Set(openings).size<openings.length,questionTail,extended,overlap,ending:echoesEnding(drafts)};
+ return {count:drafts.length,developedDraft:developed(drafts.at(-1)),repeated:new Set(openings).size<openings.length,questionTail,extended,overlap,historyEnding,ending:echoesEnding(drafts)||historyEnding};
 }
 export function retryCue(d){
  if(!d)return '';
@@ -84,6 +108,8 @@ export function intentHead(rows){
  return false;
 }
 export function attachCue(data,profile){
+ if(profile?.historyEnding)return insertInstruction(data,DIALOGUE_MARKER,
+  'Вариант вернулся к концовке из прежнего разговора. Выбери, чем откликнуться сейчас. Повторять прежнюю просьбу или распоряжение уместно, только если собеседница сама к нему вернулась или ещё ждёт помощи.');
  if(profile?.ending)return insertInstruction(data,DIALOGUE_MARKER,
   'Попробуй закончить сразу после самого отклика, без привычной концовки. Если это совет, проверка или прощание по твоей инициативе, опусти их целиком. Сохрани то, о чём она попросила, и важное для безопасности.');
  if(intentHead(data?.prompt)){

@@ -325,6 +325,11 @@ test('The final cue stays next to the actual incoming turn across direct replies
   assert.deepEqual(api.messages.slice(-1-extra.length),[{role:'user',content:'*'+sent+'*'},...extra]);
   assert.equal(api.messages.at(-2-extra.length).role,'system');
   assert.match(api.messages.at(-2-extra.length).content,/одной короткой нежной репликой/);
+  const firstUser=api.messages.findIndex(row=>row.role!=='system');
+  const rest=api.messages.filter(row=>typeof row.content==='string'&&row.content.includes('Собеседница сама выбирает, когда ей отдыхать'));
+  assert.equal(rest.length,1);
+  assert.ok(api.messages.indexOf(rest[0])<firstUser);
+  assert.match(rest[0].content,/по вашей договорённости/);
   assert.equal(JSON.stringify(api.messages).split('[NOC:NOW').length,2);
   assert.doesNotMatch(JSON.stringify(api.messages),/UNSELECTED/);
   const answer='A. B. C.';

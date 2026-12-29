@@ -2,7 +2,7 @@
 // reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
 import {perspective,curiosity,exchangeStage} from './familiarity.js';
-import {grounding,hasLanguage,canReserve,expressiveTurn,responseFocus} from './rhythm.js';
+import {grounding,hasLanguage,canReserve,expressiveTurn,responseFocus,restPreference} from './rhythm.js';
 import {recentTiming,parseTimestamp,localParts} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
 import {chooseLife,offerStamp,nightContext,invitation} from './offstage.js';
@@ -217,6 +217,7 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   const plan=dialoguePlan({input,opened,service,intent,refs:latestMatched?history.slice(0,14):[],
    previousSplit:!!previous&&seriesSize(previous,info(previous))>1,
    retry:data.type==='swipe'&&c.chat[end]?draftProfile(c.chat[end]):null});
+  if(direct||opened)instructions.push(restPreference);
   if(!intent)instructions.push(grounding);
   // Without a second inference call only the speaking model can decide
   // whether the user is handing it the floor. Keep the spare idea conditional.

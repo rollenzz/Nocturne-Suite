@@ -137,3 +137,20 @@ test('Similar add-ons after different reactions prompt a change without quoting 
  assert.equal(draftProfile({swipes:['Оставь фотографию открытки.','Хочу фотографию открытки!']}).ending,false);
  assert.equal(draftProfile({swipes:[a,b,'Ага','Ой','Да','Что?']}).ending,false);
 });
+
+test('A direct retry checks earlier delivered endings, including when alternatives differ',()=>{
+ const ending='Проверь свой новый почтовый ящик.';
+ const active={swipes:['Я согласен. '+ending+' На сегодня всё.','Да, это важно. Наберу позднее.']};
+ const selected={is_user:false,mes:'Отлично получилось! '+ending};
+ assert.equal(draftProfile(active).ending,false);
+ const positive=draftProfile(active,[selected]);
+ assert.equal(positive.historyEnding,true);
+ const data={prompt:[{role:'system',content:DIALOGUE_MARKER}]};
+ assert.ok(attachCue(data,positive));
+ assert.match(data.prompt[0].content,/из прежнего разговора/);
+ assert.doesNotMatch(data.prompt[0].content,/ящик|Наберу|получилось/);
+ for(const history of [[{...selected,is_user:true}],[{...selected,is_system:true}],
+  [{is_user:false,mes:'Выбрал другой вариант.',swipes:[selected.mes]}],[{is_user:false,mes:ending}]]){
+  assert.equal(draftProfile(active,history).historyEnding,false);
+ }
+});
