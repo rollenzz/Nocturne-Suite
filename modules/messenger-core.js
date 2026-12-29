@@ -1,7 +1,8 @@
 // Replies and manual reactions address exact variants. Delivered character
 // reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
-import {grounding,canReserve,expressiveTurn,responseFocus} from './rhythm.js';
+import {perspective,curiosity,exchangeStage} from './familiarity.js';
+import {grounding,hasLanguage,canReserve,expressiveTurn,responseFocus} from './rhythm.js';
 import {recentTiming,parseTimestamp,localParts} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
 import {chooseLife,offerStamp,nightContext,invitation} from './offstage.js';
@@ -203,10 +204,13 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   // whether the user is handing it the floor. Keep the spare idea conditional.
   const emphasis=intent&&direct&&expressiveTurn(input);
   // A direct question can still bring up a personal topic.
-  const spare=intent&&!service&&!emphasis&&canReserve(c,input,tail);
-  const phase=plan.explore&&!emphasis&&nightContext(c,now);
+  const conversational=intent&&!service&&hasLanguage(c,input,tail);
+  const stage=conversational&&exchangeStage(data.messages);
+  const spare=conversational&&!emphasis&&!stage&&canReserve(c,input,tail);
+  if(conversational&&!emphasis)instructions.push(perspective);
+  const phase=plan.explore&&!emphasis&&!stage&&nightContext(c,now);
   if(phase)instructions.push(phase);
-  if((plan.explore||spare)&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
+  if((plan.explore||spare)&&stage!=='reply'&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
    const parse=s=>parseTimestamp(s,c.timestampToMoment);
    const thread=latestMatched&&history[0]?.i===end-1&&earlierThread(history,opened,now,parse);
    const flexible=!!(intent&&(spare||opened));
@@ -245,7 +249,7 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   if(plan.cue)instructions.push(plan.cue);
   if(plan.offerSplit)instructions.push(seriesGuide);
   if(direct){
-   const cue=responseFocus(emphasis);
+   const cue=responseFocus(emphasis,conversational&&(!emphasis||stage)?curiosity(stage):'');
    // Place a separate system row immediately before the real inbound row.
    // Keep the latter last and untouched. Some adapters merge adjacent roles.
    const j=rows.length-1;

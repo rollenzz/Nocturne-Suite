@@ -37,11 +37,11 @@ export function expressiveTurn(m){
 }
 // Static, bounded guidance. No user text or past drafts in the system role.
 // Optimise for an ongoing exchange even when a previous reply tried to end it.
-export function responseFocus(emphasis){
+export function responseFocus(emphasis,aside=''){
  const focus=emphasis
   ?'Если она растрогана или грустит, побудь с ней. Ответь одной короткой нежной репликой о том, что вас тронуло. Это весь ответ, дальше её ход. Если смысл другой, следуй ему.'
   :'Когда она делится чувствами, откликнись на то, что её тронуло. Приласкай словами, если ей грустно. На этом можно остановиться.';
- return '[NOC:NOW — служебная подсказка, не слова собеседницы] '+focus+
+ return '[NOC:NOW — служебная подсказка, не слова собеседницы] '+(aside?aside+' ':'')+focus+
   ' Если она продолжает делиться, оставь совет в прошлом. Пусть чувствует сколько хочется, без указаний и прощания. Завершай разговор по её желанию или договорённости. Если она просит о помощи или есть опасность, помоги по существу. Её прямой вопрос или просьба важнее формы. [/NOC:NOW]';
 }
 const context='Смысл вопроса, просьба о подробностях, помощь и безопасность важнее длины.';
@@ -64,6 +64,12 @@ function plainText(m,tail){
 function nameOnly(c,s){
  const name=c.characters?.[c.characterId]?.name;
  return typeof name==='string'&&key(name)&&key(s)===key(name);
+}
+// A single unfamiliar word can carry the whole message. Preserve name-only
+// replies, sticker controls and service turns. No vocabulary list.
+export function hasLanguage(c,m,tail){
+ const s=clean(m?.mes).replace(/\[(?:STICKER|REACT|REPLY):[^\]]+\]/gi,'');
+ return !!s&&!s.startsWith('[')&&!nameOnly(c,s)&&/\p{L}/u.test(s)&&!tail.tool_calls;
 }
 // No topic/keyword dictionary. The speaking model decides if the floor
 // has actually been passed. Exclude attachments and bare contact signals.
