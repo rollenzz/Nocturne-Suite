@@ -299,3 +299,50 @@ test('Implicit series persist on the selected swipe with no text rewrite',()=>{
  assert.equal(info(m)?.series,undefined);
  assert.deepEqual(m.swipe_info[0].extra.nocturne_messenger.series,[1,1]);
 });
+
+test('Decorated incoming replies can point only to a verified visible part, without quoting into system',()=>{
+ const c=setup(),d=request(c);
+ const preset='[NOCTURNE:DIALOGUE] [NOCTURNE:INTENT]';
+ d.messages[0].content=preset;
+ prepareMessenger(c,d);
+ const target=receive(c,'First\n[[BUBBLE]]\nSecond\n\nMiddle\n[[BUBBLE]]\nThird');
+ const m=message(true,'Why this?');c.chat.push(m);
+ assert.equal(linkReply(m,target,1),true);
+ const original=structuredClone(c.chat);
+ for(const variant of ['visible','missing','replaced','different','ambiguous']){
+  const req=request(c);
+  req.messages[0].content=preset;
+  const text=variant==='different'?'Other input':'*Why this?*';
+  req.messages.at(-1).content=text;
+  if(variant==='missing')req.messages.splice(-2,1);
+  if(variant==='replaced')req.messages.at(-2).content='Another variant';
+  if(variant==='ambiguous')req.messages.splice(-1,0,{role:'assistant',content:'Interruption'});
+  req.messages.push({role:'system',content:'Post-history'});
+  assert.equal(prepareMessenger(c,req),true);
+  const cue=req.messages.at(-3);
+  assert.equal(cue.role,'system');
+  assert.equal(cue.content.includes('абзацы 2–3'),variant==='visible');
+  assert.doesNotMatch(cue.content,/First|Second|Third|Middle|Why this/);
+  assert.deepEqual(req.messages.slice(-2),[{role:'user',content:text},{role:'system',content:'Post-history'}]);
+  assert.deepEqual(c.chat,original);
+  cancelMessenger();
+ }
+});
+
+test('Post-history system rows do not require a previous assistant, and real tools still block proximity',()=>{
+ const c=setup();
+ for(const mode of ['first','empty','tool','service']){
+  const req=request(c);
+  req.messages[0].content='[NOCTURNE:DIALOGUE] [NOCTURNE:INTENT]';
+  if(mode==='first')req.messages.splice(1,2);
+  if(mode==='empty')req.messages.at(-2).tool_calls=[];
+  if(mode==='service')req.messages.at(-1).content='[NOCTURNE:FOLLOWUP]';
+  const trailing=[{role:'system',content:'One'},{role:mode==='tool'?'tool':'system',content:'Two'}];
+  req.messages.push(...trailing);
+  const near=prepareMessenger(c,req);
+  assert.equal(near,mode==='first'||mode==='empty');
+  assert.deepEqual(req.messages.slice(-2),trailing);
+  assert.equal(req.messages.at(-4).content.startsWith('[NOC:NOW'),near);
+  cancelMessenger();
+ }
+});

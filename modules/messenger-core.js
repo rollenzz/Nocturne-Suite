@@ -120,6 +120,23 @@ function prepend(row,s){
 }
 let pending=null;
 export function cancelMessenger(){pending=null;}
+const hasTools=r=>!!r.function_call||!!r.tool_calls&&(!Array.isArray(r.tool_calls)||r.tool_calls.length>0);
+// The host may wrap her text. Don't recover hidden content or treat a
+// partial match as a reaction address. Point only to a visible series
+// by paragraph number, on the selected, immediately preceding turn.
+function replyPointer(input,reply,byId,end,last,rows,j){
+ if(!last||last.i!==end-2||byId.get(reply.reply)!==last.i||last.j>=j||
+    !rows.slice(last.j+1,j).every(r=>r.role==='system'&&!hasTools(r)))return '';
+ const value=normalize(input.mes),row=normalize(text(rows[j]));
+ const pos=row.indexOf(value);
+ if(!value||pos<0||pos!==row.lastIndexOf(value)||
+    /[\p{L}\p{N}]$/u.test(row.slice(0,pos))||/^[\p{L}\p{N}]/u.test(row.slice(pos+value.length)))return '';
+ const old=info(last.m),part=reply.replyPart;
+ if(seriesText(last.m,old,part)==null)return '';
+ const from=1+old.series.slice(0,part).reduce((a,b)=>a+b,0);
+ const span=old.series[part];
+ return 'Она отвечает на '+(span===1?'абзац '+from:'абзацы '+from+'–'+(from+span-1))+' твоего предыдущего сообщения. ';
+}
 function match(chat,end,rows,limit){
  const refs=[];
  let cursor=rows.length-1;
@@ -129,7 +146,7 @@ function match(chat,end,rows,limit){
   const role=m.is_user?'user':'assistant';
   for(let j=cursor;j>=Math.max(0,cursor-20);j--){
    const r=rows[j];
-   if(r.role!==role||r.name?.startsWith('example_')||r.tool_calls)continue;
+   if(r.role!==role||r.name?.startsWith('example_')||hasTools(r))continue;
    const body=normalize(text(r)),value=normalize(m.mes);
    if(!sameBody(body,value))continue;
    refs.push({i,j,m,stamp:stamp(m),value:m.mes,label:'m'+(refs.length+1)});
@@ -189,9 +206,10 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
  if(allowSeries){
   const input=c.chat[end-1];
   const previous=c.chat.slice(Math.max(0,end-10),end).findLast(m=>eligible(m)&&!m.is_user);
-  const tail=rows.findLast(r=>r.role==='user'||r.role==='assistant');
+  const j=rows.findLastIndex(r=>r.role==='user'||r.role==='assistant');
+  const tail=rows[j];
   const direct=!opened&&input?.is_user&&!input.is_system&&tail?.role==='user'&&!tail.name?.startsWith('example_')&&
-    !tail.tool_calls&&!tail.function_call&&!/^\s*\[NOCTURNE:/u.test(text(tail));
+    !hasTools(tail)&&!/^\s*\[NOCTURNE:/u.test(text(tail));
   const service=!direct||(Array.isArray(tail.content)&&tail.content.some(p=>p?.type!=='text'));
   const history=matched.filter(r=>r.m.extra?.nocturne_chess_turn?.source!=='chess_auto'&&!info(r.m)?.only);
   const intent=intentHead(rows);
@@ -249,11 +267,14 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   if(plan.cue)instructions.push(plan.cue);
   if(plan.offerSplit)instructions.push(seriesGuide);
   if(direct){
-   const cue=responseFocus(emphasis,conversational&&(!emphasis||stage)?curiosity(stage):'');
-   // Place a separate system row immediately before the real inbound row.
-   // Keep the latter last and untouched. Some adapters merge adjacent roles.
-   const j=rows.length-1;
-   if(intent&&tail===rows[j]&&rows.slice(first,j).some(r=>r.role==='assistant'&&!r.name?.startsWith('example_')&&!r.tool_calls)){
+   const reply=info(input);
+   const pointer=!latestMatched&&intent&&!service&&reply?.replyPart!=null
+    ?replyPointer(input,reply,byId,end,last,rows,j):'';
+   const aside=conversational&&(stage||(!emphasis&&!reply?.reply))?curiosity(stage):'';
+   const cue=responseFocus(emphasis,pointer+aside);
+   // A post-history instruction can follow the inbound message. Preserve
+   // its order and keep the cue immediately before the conversational row.
+   if(intent&&rows.slice(j+1).every(r=>r.role==='system'&&!hasTools(r))){
     rows.splice(j,0,{role:'system',content:cue});
     near=true;
    }else instructions.push(cue);

@@ -315,14 +315,16 @@ test('The final cue stays next to the actual incoming turn across direct replies
   const d={prompt:[{role:'system',content:'[NOCTURNE:DIALOGUE] [NOCTURNE:INTENT]'},
    ...history.map(m=>({role:m.is_user?'user':'assistant',content:m.mes}))]};
   d.prompt.at(-1).content='*'+sent+'*';
+  const extra=type==='normal'?[]:[{role:'system',content:'Post-history'}];
+  d.prompt.push(...extra);
   emit('after',d,false);
   const api={messages:d.prompt,type,model:'gemini-3.7-flash',chat_completion_source:'vertexai'};
   const before=structuredClone(ctx.chat);
   emit('request',api);
   assert.deepEqual(ctx.chat,before);
-  assert.deepEqual(api.messages.at(-1),{role:'user',content:'*'+sent+'*'});
-  assert.equal(api.messages.at(-2).role,'system');
-  assert.match(api.messages.at(-2).content,/одной короткой нежной репликой/);
+  assert.deepEqual(api.messages.slice(-1-extra.length),[{role:'user',content:'*'+sent+'*'},...extra]);
+  assert.equal(api.messages.at(-2-extra.length).role,'system');
+  assert.match(api.messages.at(-2-extra.length).content,/одной короткой нежной репликой/);
   assert.equal(JSON.stringify(api.messages).split('[NOC:NOW').length,2);
   assert.doesNotMatch(JSON.stringify(api.messages),/UNSELECTED/);
   const answer='A. B. C.';
