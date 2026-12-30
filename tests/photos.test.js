@@ -253,3 +253,17 @@ test('loading a chat does not interpret ordinary text, pasted user commands or e
     assert.equal(recoverPhoto(()=>c),undefined);
     assert.equal(c.extensionSettings.nocturne_suite.photoUsage,undefined);
 });
+
+test('a rejected photo consumes one attempt and allows a fresh incoming request', async()=>{
+    const c=setup();
+    assert.ok(prepare(c));
+    receive(c,'scene');
+    await finishPhoto(()=>c,1,'normal',async()=>({
+        provider:{generate(){throw Object.assign(Error('bad request'),{status:400,photoDetail:'Invalid size'});}},save(){},
+    }));
+    assert.match(c.chat[1].extra.nocturne_photo.error,/Invalid size/);
+    assert.equal(recoverPhoto(()=>c),undefined);
+    c.chat.push({is_user:true,mes:'Ещё одно фото'});
+    assert.ok(prepare(c));
+    assert.equal(c.extensionSettings.nocturne_suite.photoUsage.count,1);
+});

@@ -1,3 +1,4 @@
+import {planElectronPhoto} from './electron-photos.js';
 import {chatIdentity,suiteActive} from './scope.js';
 import {compareInput} from './rhythm.js';
 
@@ -42,6 +43,10 @@ const guidance='Иногда хочется показать что-то соб�
 function hasAttempt(m){
  return !!(m?.extra?.nocturne_photo||m?.swipe_info?.some(v=>v?.extra?.nocturne_photo));
 }
+function recentPhoto(m){
+ const variants=[m?.extra,...(m?.swipe_info??[]).map(v=>v?.extra)];
+ return variants.some(extra=>extra?.nocturne_photo&&!extra.nocturne_photo.error);
+}
 export function preparePhoto(c,data,report){
  if(!['normal','swipe','regenerate'].includes(data.type)||data.json_schema||!ready(c)||!Array.isArray(data.messages))return;
  if(report?.match==='service')return;
@@ -59,17 +64,20 @@ export function preparePhoto(c,data,report){
  const index=data.messages.findIndex(r=>r.role!=='system');
  if(index<1)return;
  const blocked=busy||count>=limit||previous.extra?.nocturne_photo_spent||
-  c.chat.slice(-12).some(hasAttempt);
+  c.chat.slice(-12).some(recentPhoto);
  if(blocked&&data.type==='normal')return;
  const content=blocked?'В этом варианте новое фото не прикрепляется. Отвечай с учётом этого и не выдавай подпись за отправленный кадр.':guidance;
  data.messages=[...data.messages.slice(0,index),{role:'system',content},...data.messages.slice(index)];
  if(!blocked)pending={chat:chatIdentity(c),index:target,previous,mode:data.type};
 }
 async function imageBackend(){
- const [providers,pipeline]=await Promise.all([
-  import('../../sillyimages/src/providers.js'),import('../../sillyimages/src/pipeline.js'),
+ const [profile,pipeline]=await Promise.all([
+  import('../../sillyimages/src/settings.js'),import('../../sillyimages/src/pipeline.js'),
  ]);
- return {provider:providers.resolveActiveProvider(),save:pipeline.persistGeneratedMedia};
+ const current=profile.getSettings();
+ const settings={model:current.model,apiKey:current.apiKey,rawEndpoint:current.rawEndpoint};
+ const endpoint=profile.getEffectiveEndpoint(current);
+ return {plan:face=>planElectronPhoto(settings,endpoint,face),save:pipeline.persistGeneratedMedia};
 }
 export function finishPhoto(getContext,id,type,backend=imageBackend){
  const ticket=pending; pending=null;
@@ -97,15 +105,16 @@ function deliverPhoto(getContext,id,type,backend,ticket){
    ticket.previous!==c.chat[id-1]||ticket.previous?.extra?.nocturne_photo_spent||hasAttempt(m)||!ready(c)||busy)return;
  const stamp=signature(m);
  const image=portrait(c),settings=c.extensionSettings.inline_image_gen;
- const model=settings.model;
+ const {model,apiKey,endpoint,rawEndpoint}=settings;
  const marker={stamp,kind};
  m.extra??={};m.extra.nocturne_photo=marker;
  const variant=m.swipe_info?.[slot];
  if(variant){variant.extra??={};variant.extra.nocturne_photo={...marker};}
  const valid=()=>{
   const current=getContext();
+  const profile=current.extensionSettings.inline_image_gen;
   return chatIdentity(current)===ticket.chat&&current.chat[id]===m&&ready(current)&&
-   current.extensionSettings.inline_image_gen.model===model&&portrait(current)===image;
+   profile.model===model&&profile.apiKey===apiKey&&profile.endpoint===endpoint&&profile.rawEndpoint===rawEndpoint&&portrait(current)===image;
  };
  const sameSlot=()=>slot===(m.swipe_id??0)&&signature(m)===stamp;
  const attach=extra=>{
@@ -123,7 +132,10 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   if(!valid()||(!sameSlot()&&m.swipe_info?.[slot]?.extra?.nocturne_photo?.stamp!==stamp))return;
   const style='Casual handheld smartphone photograph, available light, natural skin texture, candid framing. No text, borders or collage. ';
   const face=kind==='selfie';
-  if(typeof api.provider?.generate!=='function'||typeof api.save!=='function')throw new Error('Image backend unavailable');
+  stage='catalog';
+  const generate=api.plan?await api.plan(face):api.provider?.generate?.bind(api.provider);
+  if(!valid())return;
+  if(typeof generate!=='function'||typeof api.save!=='function')throw new Error('Image backend unavailable');
   const {limit,count,month}=allowance(c);
   if(count>=limit)throw new Error('Photo allowance reached');
   if(ticket.previous){
@@ -138,7 +150,7 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   globalThis.toastr?.info?.('Снимок готовится…');
   c.extensionSettings.nocturne_suite.photoUsage={month,count:count+1};
   c.saveSettingsDebounced();
-  const generated=await api.provider.generate({prompt:style+(face?'Preserve the exact identity, face proportions and features of the person in the reference. ':'Camera points away from the photographer. ')+scene,
+  const generated=await generate({prompt:style+(face?'Preserve the exact identity, face proportions and features of the person in the reference. ':'Camera points away from the photographer. ')+scene,
    references:face?[image.slice(image.indexOf(',')+1)]:[],options:{},style:''});
   if(!valid())return;
   stage='save';
@@ -156,7 +168,8 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   if(valid()){
    const status=Number(error?.status??error?.statusCode);
    const code=Number.isInteger(status)&&status>=400&&status<600?' (HTTP '+status+')':'';
-   const reason=stage==='plugin'?'Не удалось подключить модуль SillyImages.':stage==='save'?'Не удалось сохранить снимок в Таверне.':'Запрос к Electron Hub завершился ошибкой'+code+'.';
+   const summary=stage==='plugin'?'Не удалось подключить модуль SillyImages.':stage==='save'?'Не удалось сохранить снимок в Таверне.':stage==='catalog'?'Не удалось проверить модель Electron Hub'+code+'.':'Запрос к Electron Hub завершился ошибкой'+code+'.';
+   const reason=error?.photoDetail?summary+' '+error.photoDetail:summary;
    for(const extra of [m.swipe_info?.[slot]?.extra,sameSlot()?m.extra:null]){
     if(extra?.nocturne_photo?.stamp===stamp)extra.nocturne_photo.error=reason;
    }
@@ -166,7 +179,7 @@ function deliverPhoto(getContext,id,type,backend,ticket){
     c.updateMessageBlock?.(id,m);
    }
    void Promise.resolve(c.saveChat?.()).catch(()=>{});
-   globalThis.toastr?.warning(reason);
+   globalThis.toastr?.warning(reason,undefined,{escapeHtml:true,timeOut:12000});
   }
  }).finally(()=>{busy=null;refreshPhotoPanel();});
  return busy;
@@ -175,7 +188,7 @@ function recoverable(c){
  if(!ready(c)||!c.chat?.length||pending||busy)return false;
  const last=c.chat.at(-1);
  const {count,limit}=allowance(c);
- return count<limit&&c.chat.length>1&&!c.chat.slice(-13,-1).some(hasAttempt)&&!last.is_user&&!last.is_system&&!hasAttempt(last)&&!c.chat.at(-2)?.extra?.nocturne_photo_spent&&!!readPhoto(last.mes);
+ return count<limit&&c.chat.length>1&&!c.chat.slice(-13,-1).some(recentPhoto)&&!last.is_user&&!last.is_system&&!hasAttempt(last)&&!c.chat.at(-2)?.extra?.nocturne_photo_spent&&!!readPhoto(last.mes);
 }
 // Only the selected last reply of an enabled chat can resume an undelivered photo.
 export function recoverPhoto(getContext,backend=imageBackend){
