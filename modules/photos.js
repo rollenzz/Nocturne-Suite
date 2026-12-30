@@ -58,8 +58,10 @@ function phonePrompt(scene,face){
   scene,
  ].join(' ');
 }
+// One attempt per reply variant: a new swipe or regeneration is a new reply.
 function hasAttempt(m){
- return !!(m?.extra?.nocturne_photo||m?.swipe_info?.some(v=>v?.extra?.nocturne_photo));
+ const stamp=signature(m),slot=m?.swipe_id??0;
+ return [m?.extra,m?.swipe_info?.[slot]?.extra].some(v=>v?.nocturne_photo?.stamp===stamp);
 }
 // A direct request also works when the chat model replies with a bare caption.
 function requestedPhoto(previous){
@@ -92,7 +94,7 @@ export function preparePhoto(c,data,report){
  const {count,limit}=allowance(c);
  const index=data.messages.findIndex(r=>r.role!=='system');
  if(index<1)return;
- const blocked=busy||count>=limit||previous.extra?.nocturne_photo_spent;
+ const blocked=busy||count>=limit;
  if(count>=limit&&requestedPhoto(previous))globalThis.toastr?.info?.(limit?'Достигнут месячный лимит доставленных фото.':'Генерация отключена месячным лимитом 0.');
  if(blocked&&data.type==='normal')return;
  const activeGuidance=guidance+' Возможность прикрепить снимок сейчас включена. Опирайся на неё, даже если раньше в переписке отправка не работала.';
@@ -125,20 +127,20 @@ async function imageBackend(){
  return {plan:face=>planElectronPhoto(settings,endpoint,face),save:pipeline.persistGeneratedMedia};
 }
 export function finishPhoto(getContext,id,type,backend=imageBackend){
- const ticket=pending; pending=null;
- if(!ticket&&['normal','swipe','regenerate'].includes(type)&&id===getContext().chat.length-1){
-  const c=getContext(),previous=c.chat[id-1];
-  if(ready(c)&&requestedPhoto(previous)&&!hasAttempt(c.chat[id])&&!previous.extra?.nocturne_photo_spent){
-   return deliverPhoto(getContext,id,type,backend,{chat:chatIdentity(c),index:id,mode:type,previous});
-  }
-  return recoverPhoto(getContext,backend);
+ let ticket=pending; pending=null;
+ if(!ticket){
+  const c=getContext();
+  if(!['normal','swipe','regenerate'].includes(type)||id<1||id!==c.chat.length-1)return recoverPhoto(getContext,backend);
+  // A written directive is honoured even when the request carried no photo guidance.
+  if(!readPhoto(c.chat[id]?.mes)&&!(ready(c)&&requestedPhoto(c.chat[id-1])))return recoverPhoto(getContext,backend);
+  ticket={chat:chatIdentity(c),index:id,mode:type,previous:c.chat[id-1]};
  }
  return deliverPhoto(getContext,id,type,backend,ticket);
 }
 function deliverPhoto(getContext,id,type,backend,ticket){
  const c=getContext(),m=c.chat[id];
  if(!m||m.is_user||m.is_system||typeof m.mes!=='string'||(!ticket&&!preference(c)))return;
- const before=m.mes,tag=readPhoto(before),photo=tag??(ticket&&ready(c)&&!hasAttempt(m)&&!ticket.previous?.extra?.nocturne_photo_spent&&allowance(c).count<allowance(c).limit&&requestedPhoto(ticket.previous));
+ const before=m.mes,tag=readPhoto(before),photo=tag??(ticket&&ready(c)&&!hasAttempt(m)&&allowance(c).count<allowance(c).limit&&requestedPhoto(ticket.previous));
  if(!photo)return;
  const slot=m.swipe_id??0;
  const {caption,scene,kind}=photo;
@@ -149,10 +151,21 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   if(display)extra.display_text=display.caption||'📷';
   else if(!tag&&extra?.display_text)extra.display_text=m.mes;
  }
+ // The directive never stays on screen; say why when no picture can follow.
+ const {count,limit}=allowance(c);
+ const refusal=!tag||hasAttempt(m)||!ready(c)?'':count>=limit?'Фото не отправлено: месячный лимит исчерпан ('+count+' из '+limit+'). Его можно поднять в настройках фото Nocturne.':busy?'Фото не отправлено: предыдущий снимок ещё готовится.':'';
+ if(refusal){
+  if(!caption){
+   m.mes='📷 Фото не отправлено';
+   if(m.swipes?.[slot]==='📷')m.swipes[slot]=m.mes;
+  }
+  globalThis.toastr?.warning(refusal);
+ }
  c.updateMessageBlock?.(id,m);
+ if(refusal||count>=limit){void Promise.resolve(c.saveChat?.()).catch(()=>{});return;}
  const modeMatches=ticket&&(type===ticket.mode||(ticket.mode==='regenerate'&&type==='normal'));
  if(!modeMatches||id!==c.chat.length-1||ticket.index!==id||ticket.chat!==chatIdentity(c)||
-   ticket.previous!==c.chat[id-1]||ticket.previous?.extra?.nocturne_photo_spent||hasAttempt(m)||!ready(c)||busy)return;
+   ticket.previous!==c.chat[id-1]||hasAttempt(m)||!ready(c)||busy)return;
  const stamp=signature(m);
  const image=portrait(c),settings=c.extensionSettings.inline_image_gen;
  const {model,apiKey,endpoint,rawEndpoint,apiType,naisteraModel}=settings;
@@ -190,11 +203,7 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   if(typeof generate!=='function'||typeof api.save!=='function')throw new Error('Image backend unavailable');
   const {limit,count,month}=allowance(c);
   if(count>=limit)throw new Error('Photo allowance reached');
-  if(ticket.previous){
-   ticket.previous.extra??={};
-   ticket.previous.extra.nocturne_photo_spent=true;
-  }
-  // Persist the consumed instruction before starting a potentially billable request.
+  // Persist the attempt marker before starting a potentially billable request.
   stage='save';
   await c.saveChat();
   if(!valid())return;
@@ -246,7 +255,7 @@ function recoverable(c){
  if(!ready(c)||!c.chat?.length||pending||busy)return false;
  const last=c.chat.at(-1);
  const {count,limit}=allowance(c);
- return count<limit&&c.chat.length>1&&!last.is_user&&!last.is_system&&!hasAttempt(last)&&!c.chat.at(-2)?.extra?.nocturne_photo_spent&&!!readPhoto(last.mes);
+ return count<limit&&c.chat.length>1&&!last.is_user&&!last.is_system&&!hasAttempt(last)&&!!readPhoto(last.mes);
 }
 // Only the selected last reply of an enabled chat can resume an undelivered photo.
 export function recoverPhoto(getContext,backend=imageBackend){

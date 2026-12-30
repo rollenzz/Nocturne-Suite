@@ -156,7 +156,7 @@ test('opening history does not spend quota and recovery is scoped to the selecte
     assert.match(m.mes, /PHONE_PHOTO/);
 });
 
-test('a newly generated swipe can deliver the first photo exactly once per incoming message', async () => {
+test('a newly generated swipe can deliver the first photo exactly once per reply variant', async () => {
     const c = setup();
     const m = receive(c,'scene');
     m.mes = m.swipes[0] = 'Первый вариант';
@@ -173,15 +173,37 @@ test('a newly generated swipe can deliver the first photo exactly once per incom
     assert.equal(m.extra.media[0].url, '/one.png');
     assert.equal(m.swipe_info[1].extra.media[0].url, '/one.png');
     assert.equal(m.swipe_info[0].extra.media, undefined);
-    assert.equal(c.chat[0].extra.nocturne_photo_spent, true);
     // Tavern may delete the whole reply before a regenerate request.
     c.chat.pop();
-    const data={type:'regenerate', messages:[{role:'system',content:'preset'},{role:'user',content:'photo please'}]};
-    preparePhoto(c,data,{state:'ordinary'});
-    assert.doesNotMatch(data.messages[1].content,/PHONE_PHOTO/u);
-    receive(c,'selfie');
+    assert.ok(prepare(c,'ordinary','regenerate'));
+    const next=receive(c,'selfie');
+    next.gen_started='again';
     await finishPhoto(() => c,1,'normal',backend);
+    assert.equal(calls,2);
+    assert.equal(next.mes,'Подпись');
+});
+
+test('a written directive is honoured on a swipe even without a preparation ticket', async () => {
+    const c = setup();
+    const m = receive(c,'scene');
+    let calls=0;
+    await finishPhoto(()=>c,1,'swipe',async()=>({provider:{generate(){calls++;return 'pixels';}},save:async()=>({persistedSrc:'/two.png'})}));
     assert.equal(calls,1);
+    assert.equal(m.mes,'Подпись');
+});
+
+test('an exhausted limit hides the directive and says why', async () => {
+    const c = setup();
+    c.extensionSettings.nocturne_suite.photoLimit=0;
+    const m = receive(c,'scene');
+    const warnings=[];
+    globalThis.toastr={warning:text=>warnings.push(text),info(){}};
+    let calls=0;
+    await finishPhoto(()=>c,1,'normal',async()=>{calls++;});
+    delete globalThis.toastr;
+    assert.equal(calls,0);
+    assert.equal(m.mes,'Подпись');
+    assert.match(warnings[0],/лимит/u);
 });
 
 test('regeneration may be reported as a normal received message by Tavern', async () => {
