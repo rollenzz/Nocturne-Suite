@@ -6,10 +6,17 @@ function readPhoto(text){
  if(typeof text!=='string')return null;
  const lines=text.trimEnd().split(/\r?\n/u);
  const last=lines.pop().trim();
- const match=/^\[PHONE_PHOTO:(selfie|scene)(?:\][ \t]+([^\r\n]{3,650})|[ \t]+([^\[\]\r\n]{3,650})\])$/u.exec(last);
- if(!match||lines.some(line=>/^\s*\[PHONE_PHOTO:/u.test(line)))return null;
- const scene=(match[2]??match[3]).trim();
- return scene.length>=3?{kind:match[1],scene,caption:lines.join('\n').trim()}:null;
+ if(lines.some(line=>/^\s*\[PHONE_PHOTO:/iu.test(line)))return null;
+ // Inside brackets the kind is optional. Older presets put the description after them.
+ const inside=/^\[PHONE_PHOTO:\s*([^\[\]\r\n]+)\]$/iu.exec(last);
+ const legacy=/^\[PHONE_PHOTO:(selfie|scene)\][ \t]+([^\r\n]+)$/iu.exec(last);
+ if(!inside&&!legacy)return null;
+ const payload=inside?.[1].trim();
+ const typed=payload?.match(/^(selfie|scene)(?:\s+|$)/iu);
+ const kind=(legacy?.[1]??typed?.[1]??'scene').toLowerCase();
+ const scene=(legacy?.[2]??payload.slice(typed?.[0].length??0)).trim();
+ if(scene.length<3||scene.length>650)return null;
+ return {kind,scene,caption:lines.join('\n').trim()};
 }
 const preference=c=>c.extensionSettings.nocturne_suite?.theme?.cards?.[c.characters?.[c.characterId]?.avatar]?.photos;
 const portrait=c=>c.extensionSettings.nocturne_suite?.photoPortraits?.[c.characters?.[c.characterId]?.avatar];
@@ -31,7 +38,7 @@ function ready(c){
  return c.mainApi==='openai'&&suiteActive(c)&&preference(c)&&portrait(c)&&s?.enabled&&s.apiType==='electronhub'&&s.apiKey&&
   /flux-1-kontext/i.test(s.model||'')&&globalThis.document?.getElementById('iig_enabled');
 }
-const guidance='Иногда хочется показать что-то собеседнице прямо сейчас. Ты можешь отправить реальный снимок через вложение. Когда тебя прямо просят прислать фото, выбери кадр и приложи его в этом ответе. Если предмет не уточнили, выбери сам. Слова о том, что отправляешь снимок, сопровождай вложением. Самостоятельно выбирай снимок, когда хочется чем-то поделиться. При желании оставь короткую подпись. В самом конце добавь отдельную строку вида [PHONE_PHOTO:scene описание кадра]. Для селфи замени scene на selfie. Впиши своё краткое описание внутрь скобок. Описывай только своё окружение. Обычно достаточно переписки. Чужая фотография сама по себе не повод отвечать фотографией.';
+const guidance='Иногда хочется показать что-то собеседнице прямо сейчас. Ты можешь отправить реальный снимок через вложение. Когда тебя прямо просят прислать фото, выбери кадр и приложи его в этом ответе. Если предмет не уточнили, выбери сам. Слова о том, что отправляешь снимок, сопровождай вложением. Самостоятельно выбирай снимок, когда хочется чем-то поделиться. При желании оставь короткую подпись. В самом конце добавь отдельную строку вида [PHONE_PHOTO:описание кадра]. Для собственного селфи используй [PHONE_PHOTO:selfie описание кадра]. Впиши своё краткое описание внутрь скобок. Описывай только своё окружение. Обычно достаточно переписки. Чужая фотография сама по себе не повод отвечать фотографией.';
 function hasAttempt(m){
  return !!(m?.extra?.nocturne_photo||m?.swipe_info?.some(v=>v?.extra?.nocturne_photo));
 }
@@ -66,6 +73,9 @@ async function imageBackend(){
 }
 export function finishPhoto(getContext,id,type,backend=imageBackend){
  const ticket=pending; pending=null;
+ if(!ticket&&['normal','swipe','regenerate'].includes(type)&&id===getContext().chat.length-1){
+  return recoverPhoto(getContext,backend);
+ }
  return deliverPhoto(getContext,id,type,backend,ticket);
 }
 function deliverPhoto(getContext,id,type,backend,ticket){
@@ -120,7 +130,12 @@ function deliverPhoto(getContext,id,type,backend,ticket){
    ticket.previous.extra??={};
    ticket.previous.extra.nocturne_photo_spent=true;
   }
+  // Persist the consumed instruction before starting a potentially billable request.
+  stage='save';
+  await c.saveChat();
+  if(!valid())return;
   stage='provider';
+  globalThis.toastr?.info?.('Снимок готовится…');
   c.extensionSettings.nocturne_suite.photoUsage={month,count:count+1};
   c.saveSettingsDebounced();
   const generated=await api.provider.generate({prompt:style+(face?'Preserve the exact identity, face proportions and features of the person in the reference. ':'Camera points away from the photographer. ')+scene,
@@ -160,14 +175,21 @@ function recoverable(c){
  if(!ready(c)||!c.chat?.length||pending||busy)return false;
  const last=c.chat.at(-1);
  const {count,limit}=allowance(c);
- return count<limit&&!last.is_user&&!last.is_system&&!hasAttempt(last)&&!c.chat.at(-2)?.extra?.nocturne_photo_spent&&!!readPhoto(last.mes);
+ return count<limit&&c.chat.length>1&&!c.chat.slice(-13,-1).some(hasAttempt)&&!last.is_user&&!last.is_system&&!hasAttempt(last)&&!c.chat.at(-2)?.extra?.nocturne_photo_spent&&!!readPhoto(last.mes);
 }
-// A fresh request for a previously unrecognized directive requires a deliberate tap.
+// Only the selected last reply of an enabled chat can resume an undelivered photo.
 export function recoverPhoto(getContext,backend=imageBackend){
  const c=getContext();
  if(!recoverable(c))return;
  const index=c.chat.length-1;
  return deliverPhoto(getContext,index,'normal',backend,{mode:'normal',chat:chatIdentity(c),index,previous:c.chat[index-1]});
+}
+export function initPhotoDelivery(on,getContext,backend=imageBackend){
+ // Loading the chat or enabling the feature can happen before or after APP_READY.
+ const resume=()=>{void recoverPhoto(getContext,backend);};
+ on('APP_READY',resume);
+ on('CHAT_CHANGED',resume);
+ resume();
 }
 export function bindPortrait(root,context){
  refreshPhotoPanel=()=>photoStatus(root,context());
@@ -175,13 +197,6 @@ export function bindPortrait(root,context){
  for(const name of ['MESSAGE_SWIPED','CHARACTER_MESSAGE_RENDERED','MESSAGE_DELETED','MESSAGE_SENT']){
   if(c.eventTypes?.[name])c.eventSource.on(c.eventTypes[name],refreshPhotoPanel);
  }
- const recover=root.querySelector('[data-photo-recover]');
- recover.addEventListener('click',async()=>{
-  const task=recoverPhoto(context);
-  photoStatus(root,context());
-  await task;
-  photoStatus(root,context());
- });
  const limitField=root.querySelector('[data-photo-limit]');
  limitField.addEventListener('change',()=>{
   const c=context(),value=limitField.valueAsNumber;
@@ -204,6 +219,7 @@ export function bindPortrait(root,context){
    const portraits=c.extensionSettings.nocturne_suite.photoPortraits??={};
    portraits[avatar]=canvas.toDataURL('image/png');
    c.saveSettingsDebounced();photoStatus(root,context());
+   void recoverPhoto(context);
   }catch{globalThis.toastr?.warning('Не удалось открыть портрет. Попробуй JPG, PNG или WebP.');}
   finally{bitmap?.close();}
  });
@@ -211,8 +227,6 @@ export function bindPortrait(root,context){
 export function photoStatus(root,c){
  const el=root.querySelector('[data-photo-status]');
  if(!el)return;
- const recover=root.querySelector('[data-photo-recover]');
- if(recover)recover.style.display=recoverable(c)?'':'none';
  const {limit,count}=allowance(c);
  const field=root.querySelector('[data-photo-limit]');
  if(field&&field!==document.activeElement)field.value=String(limit);
@@ -224,13 +238,7 @@ export function photoStatus(root,c){
  if(ready(c)){
   const m=c.chat?.at(-1);
   if(!m||m.is_user||m.is_system)return;
-  const selected=m.swipe_id??0;
-  const extra=m.extra;
-  const failed=extra?.nocturne_photo?.error;
-  if(failed)el.textContent+=' '+failed;
-  else if(!recoverable(c)&&!hasAttempt(m)&&!busy&&count<limit){
-   const slot=m.swipes?.findIndex((text,i)=>i!==selected&&readPhoto(text));
-   if(slot>=0)el.textContent+=' Чтобы получить кадр, открой вариант '+(slot+1)+' этого ответа.';
-  }
+  const error=m.extra?.nocturne_photo?.error;
+  if(error)el.textContent+=' '+error;
  }
 }

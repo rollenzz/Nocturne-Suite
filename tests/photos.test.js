@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setChatAllowed } from '../modules/scope.js';
-import { clearPhotoTurn, preparePhoto, finishPhoto, recoverPhoto, photoStatus } from '../modules/photos.js';
+import { clearPhotoTurn, preparePhoto, finishPhoto, recoverPhoto, initPhotoDelivery } from '../modules/photos.js';
 
 function setup() {
     clearPhotoTurn();
@@ -204,21 +204,52 @@ test('an HTTP error remains legible after a captioned photo fails', async () => 
     assert.equal(m.swipe_info[0].extra.nocturne_photo.error,m.extra.nocturne_photo.error);
 });
 
-test('settings point back to the unsent original when viewing another saved swipe', () => {
+test('on opening the chat, recover selected swipe six with an untyped description once', async () => {
     const c=setup(), m=queuedScene(c);
-    m.swipe_id=1;
-    m.mes='Другой ответ';
-    m.swipes.push(m.mes);
-    m.swipe_info.push({extra:{}});
-    m.extra={};
-    const status={},button={style:{}};
-    const root={querySelector(selector){return {'[data-photo-status]':status,'[data-photo-recover]':button}[selector];}};
-    photoStatus(root,c);
-    assert.match(status.textContent,/вариант 1/u);
-    assert.equal(button.style.display,'none');
-    m.swipe_id=0;
-    m.mes=m.swipes[0];
-    photoStatus(root,c);
-    assert.equal(button.style.display,'');
+    const body='Держи.\n[PHONE_PHOTO:вид на вечерний двор, фонарь у окна]';
+    m.swipes=Array(5).fill('Другой ответ').concat(body);
+    m.swipe_info=m.swipes.map(()=>({extra:{}}));
+    m.mes=body; m.swipe_id=5; m.extra={};
+    const handlers=new Map();
+    let calls=0, saved=0, done;
+    const completion=new Promise(r=>{done=r;});
+    c.saveChat=async()=>{saved++;if(m.extra.media)done();};
+    const backend=async()=>({
+        provider:{generate({references,prompt}){
+            calls++;
+            assert.ok(saved>0);
+            assert.deepEqual(references,[]);
+            assert.match(prompt,/фонарь у окна$/u);
+            return 'pixels';
+        }},save:async()=>({persistedSrc:'/six.png'}),
+    });
+    initPhotoDelivery((event,fn)=>handlers.set(event,fn),()=>c,backend);
+    handlers.get('APP_READY')(); handlers.get('CHAT_CHANGED')();
+    await completion;
+    handlers.get('CHAT_CHANGED')();
+    assert.equal(calls,1);
+    assert.equal(m.swipe_info[5].extra.media[0].url,'/six.png');
+    assert.ok(m.swipe_info.slice(0,5).every(v=>!v.extra.media));
+    assert.equal(m.swipes[5],'Держи.');
+    assert.equal(c.extensionSettings.nocturne_suite.photoUsage.count,1);
+});
+
+test('a completed swipe can send a bare scene directive even without a preparation ticket',async()=>{
+    const c=setup(),m=queuedScene(c);
+    m.mes=m.swipes[0]='[PHONE_PHOTO:лампа у окна]';
+    await finishPhoto(()=>c,1,'swipe',async()=>({
+        provider:{generate:()=> 'pixels'},save:async()=>({persistedSrc:'/lamp.png'}),
+    }));
+    assert.equal(m.extra.media[0].url,'/lamp.png');
+    assert.equal(m.mes,'📷');
+});
+
+test('loading a chat does not interpret ordinary text, pasted user commands or empty kinds as photos',()=>{
+    const c=setup(),m=queuedScene(c);
+    for(const body of ['Он сказал: [PHONE_PHOTO:вид из окна]','[PHONE_PHOTO:selfie]','[PHONE_PHOTO:scene]','[PHONE_PHOTO:лампа]\nпозже']){
+        m.mes=body; assert.equal(recoverPhoto(()=>c),undefined);
+    }
+    m.mes='[PHONE_PHOTO:вид из окна]'; m.is_user=true;
+    assert.equal(recoverPhoto(()=>c),undefined);
     assert.equal(c.extensionSettings.nocturne_suite.photoUsage,undefined);
 });

@@ -1,4 +1,4 @@
-import {clearPhotoTurn,preparePhoto,finishPhoto} from './modules/photos.js';
+import {initPhotoDelivery,clearPhotoTurn,preparePhoto,finishPhoto} from './modules/photos.js';
 import {applyFormat} from './modules/rhythm.js';
 import {applyPresence} from './modules/presence.js';
 import {initChess,staleChessComment} from './modules/chess.js';
@@ -152,6 +152,7 @@ function init(){
     on('GENERATION_ENDED',()=>{clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'ended');});
     on('GENERATION_STOPPED',()=>{clearPhotoTurn();cancelTurn();clearTime();clearCalendar();clearStickers();clearMusic();clearContinuation(context(),'stopped');});
     for(const event of ['CHAT_CHANGED','MAIN_API_CHANGED','CHATCOMPLETION_SOURCE_CHANGED'])on(event,()=>{clearSuite();refreshPanel();});
+    initPhotoDelivery(on,context);
     for(const event of ['MESSAGE_SWIPED','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_SENT'])on(event,()=>refreshPanel());
     on('APP_READY',()=>{mount();refreshPanel();});
     const syncPrefix=()=>showPrefix(context(),document.getElementById(PANEL));
