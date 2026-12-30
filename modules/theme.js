@@ -203,6 +203,7 @@ export function mountTheme(parent){
  <label>Портрет для селфи <input type="file" accept="image/*" data-photo-file></label>
  <label>Запросов в месяц для всех чатов <input type="number" min="0" max="999" step="1" data-photo-limit></label>
  <small data-photo-status role="status"></small>
+ <button type="button" class="menu_button" data-photo-recover style="display:none">Получить фото из последнего ответа</button>
  </div><h3>Цвета</h3><div class="noc-settings-group noc-color-group">
  <label>Мои сообщения<input type="color" data-theme-key="userColor"></label>
  <label>Сообщения персонажа<input type="color" data-theme-key="characterColor"></label>

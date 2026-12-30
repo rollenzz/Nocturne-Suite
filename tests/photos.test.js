@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setChatAllowed } from '../modules/scope.js';
-import { clearPhotoTurn, preparePhoto, finishPhoto } from '../modules/photos.js';
+import { clearPhotoTurn, preparePhoto, finishPhoto, recoverPhoto } from '../modules/photos.js';
 
 function setup() {
     clearPhotoTurn();
@@ -101,4 +101,55 @@ test('a failed provider attempt keeps the caption and consumes one request', asy
     assert.equal(m.mes, 'Подпись');
     assert.equal(m.extra.media, undefined);
     assert.equal(c.extensionSettings.nocturne_suite.photoUsage.count, 1);
+});
+
+function queuedScene(c) {
+    const m = receive(c, 'scene');
+    m.mes = 'Посмотри.\r\n\r\n[PHONE_PHOTO:scene окно мастерской в вечернем свете]';
+    m.swipes[0] = m.mes;
+    m.extra.display_text = m.mes;
+    return m;
+}
+
+for (const recovery of [false, true]) {
+    test(recovery ? 'recovers a saved inline description once' : 'a fresh inline description produces an attachment', async () => {
+        const c = setup();
+        if (!recovery) assert.ok(prepare(c));
+        const m = queuedScene(c);
+        let calls = 0;
+        const backend = async () => ({
+            provider: { generate({prompt, references}) {
+                calls++;
+                assert.match(prompt, /окно мастерской в вечернем свете$/u);
+                assert.deepEqual(references, []);
+                return 'generated';
+            } },
+            save: async () => ({ persistedSrc: '/scene.png' }),
+        });
+        const job = recovery ? recoverPhoto(() => c,backend) : finishPhoto(() => c,1,'normal',backend);
+        assert.equal(recoverPhoto(() => c,backend), undefined);
+        await job;
+        assert.equal(m.extra.media[0].url, '/scene.png');
+        assert.equal(m.swipe_info[0].extra.media[0].url, '/scene.png');
+        assert.equal(m.mes, 'Посмотри.');
+        assert.equal(m.extra.display_text, m.mes);
+        assert.equal(m.swipes[0], m.mes);
+        assert.equal(recoverPhoto(() => c,backend), undefined);
+        assert.equal(calls, 1);
+    });
+}
+
+test('opening history does not spend quota and recovery is scoped to the selected latest reply', () => {
+    const c = setup(), m = queuedScene(c), context = () => c;
+    assert.equal(c.extensionSettings.nocturne_suite.photoUsage, undefined);
+    m.is_user = true;
+    assert.equal(recoverPhoto(context), undefined);
+    m.is_user = false;
+    c.extensionSettings.nocturne_suite.photoLimit = 0;
+    assert.equal(recoverPhoto(context), undefined);
+    c.extensionSettings.nocturne_suite.photoLimit = 5;
+    c.chat.push({ mes:'Новая реплика', is_user:false });
+    assert.equal(recoverPhoto(context), undefined);
+    assert.equal(c.extensionSettings.nocturne_suite.photoUsage, undefined);
+    assert.match(m.mes, /PHONE_PHOTO/);
 });

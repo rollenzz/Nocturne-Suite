@@ -1,6 +1,15 @@
 import {chatIdentity,suiteActive} from './scope.js';
 
-const tag=/^\[PHONE_PHOTO:(selfie|scene)\] ([^\r\n]{3,650})[ \t]*$/gmu;
+// Only a standalone final line is an action. Earlier mentions and quoted examples stay text.
+function readPhoto(text){
+ if(typeof text!=='string')return null;
+ const lines=text.trimEnd().split(/\r?\n/u);
+ const last=lines.pop().trim();
+ const match=/^\[PHONE_PHOTO:(selfie|scene)(?:\][ \t]+([^\r\n]{3,650})|[ \t]+([^\[\]\r\n]{3,650})\])$/u.exec(last);
+ if(!match||lines.some(line=>/^\s*\[PHONE_PHOTO:/u.test(line)))return null;
+ const scene=(match[2]??match[3]).trim();
+ return scene.length>=3?{kind:match[1],scene,caption:lines.join('\n').trim()}:null;
+}
 const preference=c=>c.extensionSettings.nocturne_suite?.theme?.cards?.[c.characters?.[c.characterId]?.avatar]?.photos;
 const portrait=c=>c.extensionSettings.nocturne_suite?.photoPortraits?.[c.characters?.[c.characterId]?.avatar];
 const signature=m=>JSON.stringify([m?.send_date,m?.gen_started]);
@@ -20,7 +29,7 @@ function ready(c){
  return c.mainApi==='openai'&&suiteActive(c)&&preference(c)&&portrait(c)&&s?.enabled&&s.apiType==='electronhub'&&s.apiKey&&
   /flux-1-kontext/i.test(s.model||'')&&globalThis.document?.getElementById('iig_enabled');
 }
-const guidance='Иногда хочется показать что-то собеседнице прямо сейчас. Если в этой переписке действительно есть такой момент, можешь приложить один свежий снимок с телефона. При желании оставь короткую подпись. В конце отдельной строкой напиши [PHONE_PHOTO:selfie] для собственного лица или [PHONE_PHOTO:scene] для того, что видишь перед собой, затем пробел и краткое описание видимого кадра. Описывай только своё окружение. Обычно достаточно переписки. Чужая фотография сама по себе не повод отвечать фотографией.';
+const guidance='Иногда хочется показать что-то собеседнице прямо сейчас. Если в этой переписке действительно есть такой момент, можешь приложить один свежий снимок с телефона. При желании оставь короткую подпись. В самом конце добавь отдельную строку вида [PHONE_PHOTO:scene описание кадра]. Для селфи замени scene на selfie. Впиши своё краткое описание внутрь скобок. Описывай только своё окружение. Обычно достаточно переписки. Чужая фотография сама по себе не повод отвечать фотографией.';
 export function preparePhoto(c,data,report){
  if(data.type!=='normal'||data.json_schema||!ready(c)||busy||!Array.isArray(data.messages))return;
  if(!['ordinary','input','opener','followup'].includes(report?.state)||report.match==='service')return;
@@ -43,20 +52,26 @@ async function imageBackend(){
  return {provider:providers.resolveActiveProvider(),save:pipeline.persistGeneratedMedia};
 }
 export function finishPhoto(getContext,id,type,backend=imageBackend){
- const c=getContext(),ticket=pending; pending=null;
- const m=c.chat[id];
+ const ticket=pending; pending=null;
+ return deliverPhoto(getContext,id,type,backend,ticket);
+}
+function deliverPhoto(getContext,id,type,backend,ticket){
+ const c=getContext(),m=c.chat[id];
  if(!m||m.is_user||m.is_system||typeof m.mes!=='string'||(!ticket&&!preference(c)))return;
- const before=m.mes,parts=[...before.matchAll(tag)];
- if(!parts.length)return;
+ const before=m.mes,photo=readPhoto(before);
+ if(!photo)return;
  const slot=m.swipe_id??0;
- const caption=before.replace(tag,'').trim();
+ const {caption,scene,kind}=photo;
  m.mes=caption||'📷';
  if(m.swipes?.[slot]===before)m.swipes[slot]=m.mes;
- if(m.extra?.display_text===before)m.extra.display_text=m.mes;
+ for(const extra of [m.extra,m.swipe_info?.[slot]?.extra]){
+  const display=readPhoto(extra?.display_text);
+  if(display)extra.display_text=display.caption||'📷';
+ }
  c.updateMessageBlock?.(id,m);
  if(!ticket||type!=='normal'||id!==c.chat.length-1||ticket.index!==id||ticket.chat!==chatIdentity(c)||
-   ticket.previous!==c.chat[id-1]||!ready(c)||busy||parts.length!==1)return;
- const [,kind,scene]=parts[0],stamp=signature(m);
+   ticket.previous!==c.chat[id-1]||!ready(c)||busy)return;
+ const stamp=signature(m);
  const image=portrait(c),settings=c.extensionSettings.inline_image_gen;
  const model=settings.model;
  const marker={stamp,kind};
@@ -93,7 +108,8 @@ export function finishPhoto(getContext,id,type,backend=imageBackend){
   if(!valid())return;
   const persisted=await api.save(generated,null,{messageId:id,tagIndex:0,mode:'nocturne-photo'});
   result=persisted?.persistedSrc;
-  if(!result||!valid())return;
+  if(!valid())return;
+  if(!result)throw new Error('Photo was not saved');
   const archived=m.swipe_info?.[slot]?.extra;
   const stored=attach(archived);
   const visible=sameSlot()&&attach(m.extra);
@@ -113,7 +129,28 @@ export function finishPhoto(getContext,id,type,backend=imageBackend){
  }).finally(()=>{busy=null;});
  return busy;
 }
+function recoverable(c){
+ if(!ready(c)||!c.chat?.length||pending||busy)return false;
+ const last=c.chat.at(-1);
+ const {count,limit}=allowance(c);
+ return count<limit&&!last.is_user&&!last.is_system&&!last.extra?.nocturne_photo&&
+  !last.swipe_info?.[last.swipe_id??0]?.extra?.nocturne_photo&&!!readPhoto(last.mes);
+}
+// A fresh request for a previously unrecognized directive requires a deliberate tap.
+export function recoverPhoto(getContext,backend=imageBackend){
+ const c=getContext();
+ if(!recoverable(c))return;
+ const index=c.chat.length-1;
+ return deliverPhoto(getContext,index,'normal',backend,{chat:chatIdentity(c),index,previous:c.chat[index-1]});
+}
 export function bindPortrait(root,context){
+ const recover=root.querySelector('[data-photo-recover]');
+ recover.addEventListener('click',async()=>{
+  const task=recoverPhoto(context);
+  photoStatus(root,context());
+  await task;
+  photoStatus(root,context());
+ });
  const limitField=root.querySelector('[data-photo-limit]');
  limitField.addEventListener('change',()=>{
   const c=context(),value=limitField.valueAsNumber;
@@ -143,6 +180,8 @@ export function bindPortrait(root,context){
 export function photoStatus(root,c){
  const el=root.querySelector('[data-photo-status]');
  if(!el)return;
+ const recover=root.querySelector('[data-photo-recover]');
+ if(recover)recover.style.display=recoverable(c)?'':'none';
  const {limit,count}=allowance(c);
  const field=root.querySelector('[data-photo-limit]');
  if(field&&field!==document.activeElement)field.value=String(limit);
