@@ -31,7 +31,7 @@ const status=t=>{if(panel)$('status').textContent=t;};
 const allRows=ctx=>collectMessages(ctx.chat||[],Infinity);
 const blocked=(ctx,sc)=>config(ctx).blocked[sc.avatar]||[];
 const marks=ctx=>ctx.chatMetadata?.[BEACONS]||[];
-const selection=ctx=>beaconWindow(allRows(ctx),marks(ctx),ctx.chatMetadata?.[META]);
+const selection=ctx=>beaconWindow(allRows(ctx),marks(ctx),ctx.chatMetadata?.[META],ctx.timestampToMoment);
 function countLabel(n){
  const forms=['сообщение','сообщения','сообщений'],unit=n%10;
  return n+' '+forms[n%100>=11&&n%100<=14?2:unit===1?0:unit>=2&&unit<=4?1:2];
@@ -109,7 +109,7 @@ function refresh(){
   const plan=sc?(pending||selection(ctx)):null,mark=sc&&marks(ctx).at(-1);
   const count=plan?.rows.length||0;
   $('scope').textContent=sc?(config(ctx).books[sc.avatar]||'Лорбук появится при первом сохранении'):'Нет активного чата';
-  $('beacon').textContent=mark?'Маячок №'+mark.number+' · '+labelDate(ctx,mark.anchors[0]?.date):'Разбор переписки';
+  $('beacon').textContent=mark?'Маячок №'+mark.number+' · '+labelDate(ctx,mark.anchors?.[0]?.date):'Разбор переписки';
   $('count').textContent=!sc?'Память недоступна':!count?(mark||plan.mode==='legacy'?'Всё разобрано':'Жду сообщений'):countLabel(count);
   const issue=!sc?'Включи Nocturne в личном чате с Chat Completion.':
    !ctx.chatMetadata||typeof ctx.saveMetadata!=='function'?'Нельзя сохранить маячок в этом чате.':
@@ -118,7 +118,8 @@ function refresh(){
   const hints={first:'Первый сбор охватывает до 50 последних сообщений. Дальше берём только новые.',
    legacy:'Продолжим с последней сохранённой позиции.',next:'Только новые сообщения после маячка.',
    adjusted:'История изменилась. Начнём с ближайшей целой отметки, возможны повторы.',
-   lost:'Прежняя отметка не найдена. Возьмём до 50 последних сообщений.'};
+   date:'Граница восстановлена по времени маячка. Сообщения с совпадающим временем включены.',
+   lost:'Границу восстановить не удалось. Доступна вся переписка, возможны повторы.'};
   const calls=plan?.groups.length;
   $('progress').textContent=pending?'Разбор готов. Проверь воспоминания.':issue||hints[plan.mode];
   $('recent-info').textContent=issue||pending?'':(calls===1?'Один платный запрос':'Платных запросов · '+calls)+' к модели. Записи проверишь перед сохранением.';

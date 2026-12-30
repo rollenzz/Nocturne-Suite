@@ -201,7 +201,7 @@ export function mountTheme(parent){
  </div><h3>Фото в переписке</h3><div class="noc-settings-group">
  <label class="checkbox_label"><span>Может сам присылать фото</span><input type="checkbox" data-theme-key="photos"></label>
  <label>Портрет для селфи <input type="file" accept="image/*" data-photo-file></label>
- <label>Запросов в месяц для всех чатов <input type="number" min="0" max="999" step="1" data-photo-limit></label>
+ <label>Полученных фото в месяц · 0 отключает <input type="number" min="0" max="999" step="1" data-photo-limit></label>
  <small data-photo-status role="status"></small>
  </div><h3>Цвета</h3><div class="noc-settings-group noc-color-group">
  <label>Мои сообщения<input type="color" data-theme-key="userColor"></label>

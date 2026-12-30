@@ -29,23 +29,13 @@ function emptyFrame(){
 }
 
 export async function planElectronPhoto(settings,endpoint,face){
- const base=endpoint.replace(/\/+$/,'').replace(/\/v1$/i,'');
- let edit=face;
- if(settings.rawEndpoint){
-  const path=new URL(endpoint).pathname.replace(/\/+$/,'');
-  if(path.endsWith('/images/edits'))edit=true;
-  if(face&&path.endsWith('/images/generations'))throw Object.assign(new Error('Incompatible endpoint'),{photoDetail:'Для селфи профилю нужен адрес редактирования изображений.'});
- }else{
-  const catalog=await request(base+'/v1/models',{},settings);
-  const model=catalog?.data?.find(row=>row.id===settings.model);
-  const routes=model?.endpoints;
-  if(Array.isArray(routes)&&routes.length){
-   const allows=route=>routes.some(item=>typeof item==='string'&&('/'+item.trim()).replace(/\/+$/,'').endsWith('/images/'+route));
-   edit=face||!allows('generations');
-   if(edit&&!allows('edits'))throw Object.assign(new Error('Incompatible model'),{photoDetail:'Выбранная модель не поддерживает нужный метод работы с изображениями.'});
-  }
- }
- const url=settings.rawEndpoint?endpoint:base+'/v1/images/'+(edit?'edits':'generations');
+ const path=new URL(endpoint).pathname.replace(/\/+$/,'');
+ const explicit=path.match(/\/images\/(generations|edits)$/i)?.[1]?.toLowerCase();
+ const base=endpoint.replace(/\/+$/,'').replace(/(?:\/v1)?\/images\/(?:edits|generations)$/i,'').replace(/\/v1$/i,'');
+ // Kontext dev is an editing model. It needs one input even for an original scene.
+ const edit=explicit?explicit==='edits':face||/kontext-dev(?:$|[:/])/i.test(settings.model);
+ if(face&&!edit)throw Object.assign(new Error('Incompatible endpoint'),{photoDetail:'Для селфи нужен адрес редактирования изображений.'});
+ const url=(explicit||settings.rawEndpoint&&!['','/v1'].includes(path))?endpoint:base+'/v1/images/'+(edit?'edits':'generations');
  return async ({prompt,references})=>{
   let body,headers;
   if(edit){
@@ -60,14 +50,42 @@ export async function planElectronPhoto(settings,endpoint,face){
    body=new FormData();
    body.append('model',settings.model);body.append('prompt',prompt);
    body.append('image',image,'reference.png');
+   body.append('response_format','b64_json');
   }else{
-   body=JSON.stringify({model:settings.model,prompt});
+   body=JSON.stringify({model:settings.model,prompt,response_format:'b64_json'});
    headers={'Content-Type':'application/json'};
   }
   const payload=await request(url,{method:'POST',body,headers},settings);
   const item=payload?.data?.[0];
-  if(item?.b64_json)return 'data:image/png;base64,'+item.b64_json;
-  if(typeof item?.url==='string'&&/^https?:\/\//i.test(item.url))return item.url;
+  if(typeof item?.b64_json==='string'&&item.b64_json.length){
+   const b64=item.b64_json;
+   if(/^data:image\/(png|jpeg|webp);base64,/i.test(b64))return b64;
+   const mime=b64.startsWith('/9j/')?'jpeg':b64.startsWith('UklGR')?'webp':'png';
+   return 'data:image/'+mime+';base64,'+b64;
+  }
+  if(typeof item?.url==='string'&&/^https:\/\//i.test(item.url))return item.url;
   throw Object.assign(new Error('Missing image'),{photoDetail:'Сервис ответил, но не вернул изображение.'});
  };
+}
+
+// Keep an already billed image available when the CDN forbids fetch or upload fails.
+export async function storeImage(source,save,metadata){
+ let data=source;
+ if(/^https:\/\//i.test(source)){
+  try{
+   const response=await fetch(source,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
+   if(!response.ok)return source;
+   const blob=await response.blob();
+   if(!/^image\/(png|jpeg|webp)$/i.test(blob.type))return source;
+   data=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);
+   });
+  }catch{return source;}
+ }
+ try{
+  const result=await save(data,null,metadata);
+  if(result?.persistedSrc)return result.persistedSrc;
+ }catch(error){if(!/^data:image\/(png|jpeg|webp);base64,/i.test(data))throw error;}
+ if(/^data:image\/(png|jpeg|webp);base64,/i.test(data))return data;
+ throw new Error('Photo was not saved');
 }

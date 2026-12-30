@@ -55,7 +55,7 @@ for (const kind of ['selfie', 'scene']) {
         assert.deepEqual(m.swipe_info[0].extra.media, m.extra.media);
         assert.equal(calls, 1);
         assert.equal(c.extensionSettings.nocturne_suite.photoUsage.count, 1);
-        assert.equal(prepare(c), false);
+        assert.ok(prepare(c));
     });
 }
 
@@ -266,4 +266,37 @@ test('a rejected photo consumes one attempt and allows a fresh incoming request'
     c.chat.push({is_user:true,mes:'Ещё одно фото'});
     assert.ok(prepare(c));
     assert.equal(c.extensionSettings.nocturne_suite.photoUsage.count,1);
+});
+
+test('direct photo request triggers delivery when the chat model omits the directive',async()=>{
+ const c=setup();c.chat[0].mes='Обновил приложение? Можешь мне фото чего-нибудь отправить?';
+ const m=receive(c,'scene');m.mes=m.swipes[0]='Прикрепить не могу.';
+ let calls=0;
+ await finishPhoto(()=>c,1,'normal',async()=>({provider:{generate({prompt}){
+  calls++;assert.doesNotMatch(prompt,/PHONE_PHOTO|приложение/u);return 'pixels';
+ }},save:async()=>({persistedSrc:'/received.png'})}));
+ assert.equal(calls,1);assert.equal(m.extra.media[0].url,'/received.png');
+ assert.equal(c.extensionSettings.nocturne_suite.photoDelivered.count,1);
+});
+test('a refusal to receive photos does not spend a generation on a bare caption',async()=>{
+ const c=setup();c.chat[0].mes='Не присылай мне фото';
+ const m=receive(c,'scene');m.mes='Вот фото';
+ let calls=0;await finishPhoto(()=>c,1,'normal',async()=>{calls++;});
+ assert.equal(calls,0);
+});
+
+test('returning to the original chat recovers the paid result without another provider call',async()=>{
+ const c=setup(),other={...c,chatId:'other',chat:[]};let current=c;
+ const handlers=new Map();
+ initPhotoDelivery((name,fn)=>handlers.set(name,fn),()=>current);
+ assert.ok(prepare(c));const m=receive(c,'scene');let calls=0;
+ const source='data:image/png;base64,cGl4ZWxz';
+ await finishPhoto(()=>current,1,'normal',async()=>({provider:{generate(){
+  calls++;current=other;return source;
+ }},save(){throw Error('wrong chat');}}));
+ assert.equal(m.extra.media,undefined);
+ current=c;handlers.get('CHAT_CHANGED')();
+ await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(m.extra.media[0].url,source);
+ assert.equal(calls,1);
 });

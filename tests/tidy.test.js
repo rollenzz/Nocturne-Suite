@@ -32,13 +32,13 @@ test('Old swipes, deletions, edits to the endpoint and lost anchors',()=>{
  assert.equal(plan.mode,'adjusted');assert.equal(plan.rows[0].text,'replacement');
  data.splice(85,3);
  plan=beaconWindow(all(data),[mark]);
- assert.equal(plan.mode,'lost');assert.equal(plan.rows.length,50);
+ assert.equal(plan.mode,'date');assert.equal(plan.rows.length,11);
 });
 test('Valid cursor continues, an obsolete cursor cannot block the next review',()=>{
  const rows=all(history(101)),cursor=makeCursor(rows,16);
  assert.equal(beaconWindow(rows,[],cursor).rows[0].id,16);
  rows[0].text='edited';
- assert.equal(beaconWindow(rows,[],cursor).start,51);
+ assert.equal(beaconWindow(rows,[],cursor).start,0);
 });
 test('Review validates each call and disallows conflicting updates',()=>{
  const groups=beaconWindow(all(history(110)),[beaconWindow(all(history(4))).progress]).groups;
@@ -117,4 +117,14 @@ test('A personal message during play receives no chess style instructions',()=>{
 });
 test('Legacy hearts and emoji hearts look the same',()=>{
  assert.equal(displayEmoji('❤'),'❤️');assert.equal(displayEmoji('❤️'),'❤️');assert.equal(displayEmoji('👍🏻'),'👍🏻');
+});
+
+test('an old dated bookmark recovers all 500 later messages after its anchors were deleted',()=>{
+ const rows=all(history(590)),mark=beaconWindow(rows.slice(0,90)).progress;
+ const remaining=[...rows.slice(0,87),...rows.slice(90)];
+ const plan=beaconWindow(remaining,[mark]);
+ assert.equal(plan.rows.length,500);
+ assert.equal(plan.rows[0].id,90);
+ assert.equal(plan.groups.length,10);
+ assert.deepEqual(beaconWindow(remaining,[{number:3,anchors:[]}]).rows,remaining);
 });
