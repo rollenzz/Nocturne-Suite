@@ -41,7 +41,19 @@ function ready(c){
  return c.mainApi==='openai'&&suiteActive(c)&&preference(c)&&portrait(c)&&s?.enabled&&s.apiType==='electronhub'&&s.apiKey&&
   /flux-1-kontext/i.test(s.model||'')&&globalThis.document?.getElementById('iig_enabled');
 }
-const guidance='Иногда хочется показать что-то собеседнице прямо сейчас. Ты можешь отправить реальный снимок через вложение. Когда тебя прямо просят прислать фото, выбери кадр и приложи его в этом ответе. Если предмет не уточнили, выбери сам. Слова о том, что отправляешь снимок, сопровождай вложением. Самостоятельно выбирай снимок, когда хочется чем-то поделиться. При желании оставь короткую подпись. В самом конце добавь отдельную строку вида [PHONE_PHOTO:описание кадра]. Для собственного селфи используй [PHONE_PHOTO:selfie описание кадра]. Внутри скобок напиши самостоятельный промпт на английском для фотографа. Начни с конкретного видимого объекта и его действия, уточни положение, масштаб, границу кадра и источник света. Если в кадре только деталь тела, опиши её положение и материал рядом. Сохрани выбранный сюжет. Подпись в чате пишется отдельно на русском. Описывай только своё окружение. Обычно достаточно переписки. Чужая фотография сама по себе не повод отвечать фотографией.';
+const guidance='Иногда хочется показать что-то собеседнице прямо сейчас. Ты можешь отправить реальный снимок через вложение. Когда тебя прямо просят прислать фото, выбери кадр и приложи его в этом ответе. Если предмет не уточнили, выбери сам. Слова о том, что отправляешь снимок, сопровождай вложением. Самостоятельно выбирай снимок, когда хочется чем-то поделиться. При желании оставь короткую подпись. В самом конце добавь отдельную строку вида [PHONE_PHOTO:описание кадра]. Для собственного селфи используй [PHONE_PHOTO:selfie описание кадра]. Внутри скобок коротко опиши на английском, что ты видишь с места съёмки: предмет, его положение, что естественно попало рядом в кадр. Для детали тела учти, какой рукой ты держишь телефон и под каким углом видишь другую. Упоминай освещение, только если оно следует из обстановки. Стиль камеры расширение добавит само. Сохрани выбранный сюжет. Подпись в чате пишется отдельно на русском. Описывай только своё окружение. Обычно достаточно переписки. Чужая фотография сама по себе не повод отвечать фотографией.';
+function phonePrompt(scene,face){
+ const camera=face
+  ? 'Front-facing iPhone camera held at arm’s length. Preserve the reference person’s facial proportions, features and hair. Use the light and surroundings of this moment; keep natural skin texture.'
+  : 'Rear iPhone camera pointed from where the sender actually stands or sits. For a close detail, let the edge of its real surroundings remain in view where the crop allows.';
+ return [
+  'An ordinary handheld iPhone snapshot taken to send in a private chat.',
+  camera,
+  'Use the light already in the scene, with the exposure and color balance a phone would pick automatically. Let a dim corner stay dim. In bright light keep the image clear. Frame the subject as someone would while holding a phone one-handed. Keep materials and scale lifelike.',
+  'No staged product lighting, seamless studio backdrop, beauty filter, added text or artificial portrait blur.',
+  scene,
+ ].join(' ');
+}
 function hasAttempt(m){
  return !!(m?.extra?.nocturne_photo||m?.swipe_info?.some(v=>v?.extra?.nocturne_photo));
 }
@@ -148,7 +160,6 @@ function deliverPhoto(getContext,id,type,backend,ticket){
  const run=async()=>{
   const api=await backend();
   if(!valid()||(!sameSlot()&&m.swipe_info?.[slot]?.extra?.nocturne_photo?.stamp!==stamp))return;
-  const style='Casual handheld smartphone photograph, available light, natural skin texture, candid framing. No text, borders or collage. ';
   const face=kind==='selfie';
   stage='catalog';
   const generate=api.plan?await api.plan(face):api.provider?.generate?.bind(api.provider);
@@ -168,7 +179,7 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   globalThis.toastr?.info?.('Снимок готовится…');
   c.extensionSettings.nocturne_suite.photoUsage={month,count:(c.extensionSettings.nocturne_suite.photoUsage?.month===month?c.extensionSettings.nocturne_suite.photoUsage.count:0)+1};
   c.saveSettingsDebounced();
-  const generated=await generate({prompt:style+(face?'Preserve the exact identity, face proportions and features of the person in the reference. ':'Camera points away from the photographer. ')+scene,
+  const generated=await generate({prompt:phonePrompt(scene,face),
    references:face?[image.slice(image.indexOf(',')+1)]:[],options:{},style:''});
   if(typeof generated==='string'&&/^(https:\/\/|data:image\/)/i.test(generated))await keepPhoto(deliveryId,{source:generated,scene});
   if(!valid())return;

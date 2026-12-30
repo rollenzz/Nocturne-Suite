@@ -42,6 +42,8 @@ for (const kind of ['selfie', 'scene']) {
             provider: { async generate({ prompt, references }) {
                 calls++;
                 assert.match(prompt, /Outside the window/);
+                assert.match(prompt, /handheld iPhone/);
+                assert.match(prompt, kind === 'selfie' ? /Front-facing.*arm’s length/ : /Rear iPhone camera/);
                 assert.deepEqual(references, kind === 'selfie' ? ['FACE'] : []);
                 return 'image';
             } },
