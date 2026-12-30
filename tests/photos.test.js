@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setChatAllowed } from '../modules/scope.js';
-import { clearPhotoTurn, preparePhoto, finishPhoto, recoverPhoto } from '../modules/photos.js';
+import { clearPhotoTurn, preparePhoto, finishPhoto, recoverPhoto, photoStatus } from '../modules/photos.js';
 
 function setup() {
     clearPhotoTurn();
@@ -61,7 +61,7 @@ for (const kind of ['selfie', 'scene']) {
 
 test('honours opt-in, provider configuration, budget and generation type', () => {
     const c = setup(), settings = c.extensionSettings;
-    for (const mode of ['regenerate','swipe','quiet']) assert.equal(prepare(c,'ordinary',mode), false);
+    for (const mode of ['swipe','quiet']) assert.equal(prepare(c,'ordinary',mode), false);
     assert.equal(prepare(c,'unverified'), false);
     settings.nocturne_suite.photoLimit = 0;
     assert.equal(prepare(c), false);
@@ -152,4 +152,73 @@ test('opening history does not spend quota and recovery is scoped to the selecte
     assert.equal(recoverPhoto(context), undefined);
     assert.equal(c.extensionSettings.nocturne_suite.photoUsage, undefined);
     assert.match(m.mes, /PHONE_PHOTO/);
+});
+
+test('a newly generated swipe can deliver the first photo exactly once per incoming message', async () => {
+    const c = setup();
+    const m = receive(c,'scene');
+    m.mes = m.swipes[0] = 'Первый вариант';
+    m.swipe_id = 1;
+    assert.ok(prepare(c,'ordinary','swipe'));
+    m.mes = 'Вот.\n[PHONE_PHOTO:scene окно мастерской]';
+    m.swipes.push(m.mes); m.swipe_info.push({extra:{}});
+    let calls = 0;
+    const backend = async () => ({
+        provider: { generate() { calls++; return 'pixels'; } },
+        save: async () => ({persistedSrc:'/one.png'}),
+    });
+    await finishPhoto(() => c,1,'swipe',backend);
+    assert.equal(m.extra.media[0].url, '/one.png');
+    assert.equal(m.swipe_info[1].extra.media[0].url, '/one.png');
+    assert.equal(m.swipe_info[0].extra.media, undefined);
+    assert.equal(c.chat[0].extra.nocturne_photo_spent, true);
+    // Tavern may delete the whole reply before a regenerate request.
+    c.chat.pop();
+    const data={type:'regenerate', messages:[{role:'system',content:'preset'},{role:'user',content:'photo please'}]};
+    preparePhoto(c,data,{state:'ordinary'});
+    assert.doesNotMatch(data.messages[1].content,/PHONE_PHOTO/u);
+    receive(c,'selfie');
+    await finishPhoto(() => c,1,'normal',backend);
+    assert.equal(calls,1);
+});
+
+test('regeneration may be reported as a normal received message by Tavern', async () => {
+    const c=setup();
+    assert.ok(prepare(c,'ordinary','regenerate'));
+    const m=receive(c,'selfie');
+    await finishPhoto(() => c,1,'normal',async () => ({
+        provider:{generate:async()=> 'pixels'},save:async()=>({persistedSrc:'/regenerated.png'}),
+    }));
+    assert.equal(m.extra.media[0].url,'/regenerated.png');
+});
+
+test('an HTTP error remains legible after a captioned photo fails', async () => {
+    const c=setup();
+    assert.ok(prepare(c));
+    const m=receive(c,'scene');
+    await finishPhoto(() => c,1,'normal',async () => ({
+        provider:{ generate(){throw Object.assign(Error('sensitive response body'),{status:403});} },save(){},
+    }));
+    assert.match(m.extra.nocturne_photo.error,/HTTP 403/u);
+    assert.doesNotMatch(m.extra.nocturne_photo.error,/sensitive/u);
+    assert.equal(m.swipe_info[0].extra.nocturne_photo.error,m.extra.nocturne_photo.error);
+});
+
+test('settings point back to the unsent original when viewing another saved swipe', () => {
+    const c=setup(), m=queuedScene(c);
+    m.swipe_id=1;
+    m.mes='Другой ответ';
+    m.swipes.push(m.mes);
+    m.swipe_info.push({extra:{}});
+    m.extra={};
+    const status={},button={style:{}};
+    const root={querySelector(selector){return {'[data-photo-status]':status,'[data-photo-recover]':button}[selector];}};
+    photoStatus(root,c);
+    assert.match(status.textContent,/вариант 1/u);
+    assert.equal(button.style.display,'none');
+    m.swipe_id=0;
+    m.mes=m.swipes[0];
+    photoStatus(root,c);
+    assert.equal(button.style.display,'');
+    assert.equal(c.extensionSettings.nocturne_suite.photoUsage,undefined);
 });

@@ -1,4 +1,5 @@
 import {chatIdentity,suiteActive} from './scope.js';
+import {compareInput} from './rhythm.js';
 
 // Only a standalone final line is an action. Earlier mentions and quoted examples stay text.
 function readPhoto(text){
@@ -23,27 +24,39 @@ function allowance(c){
 }
 let pending=null;
 let busy=null;
+let refreshPhotoPanel=()=>{};
 export function clearPhotoTurn(){pending=null;}
 function ready(c){
  const s=c.extensionSettings.inline_image_gen;
  return c.mainApi==='openai'&&suiteActive(c)&&preference(c)&&portrait(c)&&s?.enabled&&s.apiType==='electronhub'&&s.apiKey&&
   /flux-1-kontext/i.test(s.model||'')&&globalThis.document?.getElementById('iig_enabled');
 }
-const guidance='Иногда хочется показать что-то собеседнице прямо сейчас. Если в этой переписке действительно есть такой момент, можешь приложить один свежий снимок с телефона. При желании оставь короткую подпись. В самом конце добавь отдельную строку вида [PHONE_PHOTO:scene описание кадра]. Для селфи замени scene на selfie. Впиши своё краткое описание внутрь скобок. Описывай только своё окружение. Обычно достаточно переписки. Чужая фотография сама по себе не повод отвечать фотографией.';
+const guidance='Иногда хочется показать что-то собеседнице прямо сейчас. Ты можешь отправить реальный снимок через вложение. Когда тебя прямо просят прислать фото, выбери кадр и приложи его в этом ответе. Если предмет не уточнили, выбери сам. Слова о том, что отправляешь снимок, сопровождай вложением. Самостоятельно выбирай снимок, когда хочется чем-то поделиться. При желании оставь короткую подпись. В самом конце добавь отдельную строку вида [PHONE_PHOTO:scene описание кадра]. Для селфи замени scene на selfie. Впиши своё краткое описание внутрь скобок. Описывай только своё окружение. Обычно достаточно переписки. Чужая фотография сама по себе не повод отвечать фотографией.';
+function hasAttempt(m){
+ return !!(m?.extra?.nocturne_photo||m?.swipe_info?.some(v=>v?.extra?.nocturne_photo));
+}
 export function preparePhoto(c,data,report){
- if(data.type!=='normal'||data.json_schema||!ready(c)||busy||!Array.isArray(data.messages))return;
- if(!['ordinary','input','opener','followup'].includes(report?.state)||report.match==='service')return;
+ if(!['normal','swipe','regenerate'].includes(data.type)||data.json_schema||!ready(c)||!Array.isArray(data.messages))return;
+ if(report?.match==='service')return;
  const tail=data.messages.findLast(r=>r.role==='user'||r.role==='assistant');
  if(tail?.role!=='user'||tail.function_call||tail.name?.startsWith('example_'))return;
  const body=typeof tail.content==='string'?tail.content:tail.content?.find?.(p=>p.type==='text')?.text;
- if(/^\s*\[NOCTURNE:/u.test(body||'')&&!['opener','followup'].includes(report.state))return;
+ if(/^\s*\[NOCTURNE:/u.test(body||'')&&!['opener','followup'].includes(report?.state))return;
+ const variant=data.type==='swipe';
+ const target=c.chat.length-(variant?1:0);
+ const previous=c.chat[target-1];
+ if(!previous||(variant&&(previous.is_system||c.chat[target]?.is_user)))return;
+ const direct=previous.is_user&&!previous.is_system&&['same','format'].includes(compareInput(previous,tail));
+ if(!['ordinary','input','opener','followup'].includes(report?.state)&&!(report?.state==='preset'&&direct))return;
  const {count,limit}=allowance(c);
- if(count>=limit)return;
- if(c.chat.slice(-12).some(m=>m.extra?.nocturne_photo||m.swipe_info?.some(v=>v?.extra?.nocturne_photo)))return;
  const index=data.messages.findIndex(r=>r.role!=='system');
  if(index<1)return;
- data.messages=[...data.messages.slice(0,index),{role:'system',content:guidance},...data.messages.slice(index)];
- pending={chat:chatIdentity(c),index:c.chat.length,previous:c.chat.at(-1)};
+ const blocked=busy||count>=limit||previous.extra?.nocturne_photo_spent||
+  c.chat.slice(-12).some(hasAttempt);
+ if(blocked&&data.type==='normal')return;
+ const content=blocked?'В этом варианте новое фото не прикрепляется. Отвечай с учётом этого и не выдавай подпись за отправленный кадр.':guidance;
+ data.messages=[...data.messages.slice(0,index),{role:'system',content},...data.messages.slice(index)];
+ if(!blocked)pending={chat:chatIdentity(c),index:target,previous,mode:data.type};
 }
 async function imageBackend(){
  const [providers,pipeline]=await Promise.all([
@@ -69,8 +82,9 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   if(display)extra.display_text=display.caption||'📷';
  }
  c.updateMessageBlock?.(id,m);
- if(!ticket||type!=='normal'||id!==c.chat.length-1||ticket.index!==id||ticket.chat!==chatIdentity(c)||
-   ticket.previous!==c.chat[id-1]||!ready(c)||busy)return;
+ const modeMatches=ticket&&(type===ticket.mode||(ticket.mode==='regenerate'&&type==='normal'));
+ if(!modeMatches||id!==c.chat.length-1||ticket.index!==id||ticket.chat!==chatIdentity(c)||
+   ticket.previous!==c.chat[id-1]||ticket.previous?.extra?.nocturne_photo_spent||hasAttempt(m)||!ready(c)||busy)return;
  const stamp=signature(m);
  const image=portrait(c),settings=c.extensionSettings.inline_image_gen;
  const model=settings.model;
@@ -93,19 +107,26 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   return true;
  };
  let result;
+ let stage='plugin';
  const run=async()=>{
   const api=await backend();
-  if(!valid()||!sameSlot())return;
+  if(!valid()||(!sameSlot()&&m.swipe_info?.[slot]?.extra?.nocturne_photo?.stamp!==stamp))return;
   const style='Casual handheld smartphone photograph, available light, natural skin texture, candid framing. No text, borders or collage. ';
   const face=kind==='selfie';
   if(typeof api.provider?.generate!=='function'||typeof api.save!=='function')throw new Error('Image backend unavailable');
   const {limit,count,month}=allowance(c);
   if(count>=limit)throw new Error('Photo allowance reached');
+  if(ticket.previous){
+   ticket.previous.extra??={};
+   ticket.previous.extra.nocturne_photo_spent=true;
+  }
+  stage='provider';
   c.extensionSettings.nocturne_suite.photoUsage={month,count:count+1};
   c.saveSettingsDebounced();
   const generated=await api.provider.generate({prompt:style+(face?'Preserve the exact identity, face proportions and features of the person in the reference. ':'Camera points away from the photographer. ')+scene,
    references:face?[image.slice(image.indexOf(',')+1)]:[],options:{},style:''});
   if(!valid())return;
+  stage='save';
   const persisted=await api.save(generated,null,{messageId:id,tagIndex:0,mode:'nocturne-photo'});
   result=persisted?.persistedSrc;
   if(!valid())return;
@@ -116,34 +137,44 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   if(visible)c.updateMessageBlock?.(id,m);
   if(visible||stored)await getContext().saveChat();
  };
- busy=run().catch(()=>{
+ busy=run().catch(error=>{
   if(valid()){
+   const status=Number(error?.status??error?.statusCode);
+   const code=Number.isInteger(status)&&status>=400&&status<600?' (HTTP '+status+')':'';
+   const reason=stage==='plugin'?'Не удалось подключить модуль SillyImages.':stage==='save'?'Не удалось сохранить снимок в Таверне.':'Запрос к Electron Hub завершился ошибкой'+code+'.';
+   for(const extra of [m.swipe_info?.[slot]?.extra,sameSlot()?m.extra:null]){
+    if(extra?.nocturne_photo?.stamp===stamp)extra.nocturne_photo.error=reason;
+   }
    if(sameSlot()&&!caption&&m.mes==='📷'){
     m.mes='📷 Фото не загрузилось';
     if(m.swipes?.[slot]==='📷')m.swipes[slot]=m.mes;
     c.updateMessageBlock?.(id,m);
-    void Promise.resolve(c.saveChat?.()).catch(()=>{});
    }
-   globalThis.toastr?.warning('Фото не загрузилось. Проверь профиль и баланс Electron Hub в SillyImages.');
+   void Promise.resolve(c.saveChat?.()).catch(()=>{});
+   globalThis.toastr?.warning(reason);
   }
- }).finally(()=>{busy=null;});
+ }).finally(()=>{busy=null;refreshPhotoPanel();});
  return busy;
 }
 function recoverable(c){
  if(!ready(c)||!c.chat?.length||pending||busy)return false;
  const last=c.chat.at(-1);
  const {count,limit}=allowance(c);
- return count<limit&&!last.is_user&&!last.is_system&&!last.extra?.nocturne_photo&&
-  !last.swipe_info?.[last.swipe_id??0]?.extra?.nocturne_photo&&!!readPhoto(last.mes);
+ return count<limit&&!last.is_user&&!last.is_system&&!hasAttempt(last)&&!c.chat.at(-2)?.extra?.nocturne_photo_spent&&!!readPhoto(last.mes);
 }
 // A fresh request for a previously unrecognized directive requires a deliberate tap.
 export function recoverPhoto(getContext,backend=imageBackend){
  const c=getContext();
  if(!recoverable(c))return;
  const index=c.chat.length-1;
- return deliverPhoto(getContext,index,'normal',backend,{chat:chatIdentity(c),index,previous:c.chat[index-1]});
+ return deliverPhoto(getContext,index,'normal',backend,{mode:'normal',chat:chatIdentity(c),index,previous:c.chat[index-1]});
 }
 export function bindPortrait(root,context){
+ refreshPhotoPanel=()=>photoStatus(root,context());
+ const c=context();
+ for(const name of ['MESSAGE_SWIPED','CHARACTER_MESSAGE_RENDERED','MESSAGE_DELETED','MESSAGE_SENT']){
+  if(c.eventTypes?.[name])c.eventSource.on(c.eventTypes[name],refreshPhotoPanel);
+ }
  const recover=root.querySelector('[data-photo-recover]');
  recover.addEventListener('click',async()=>{
   const task=recoverPhoto(context);
@@ -190,4 +221,16 @@ export function photoStatus(root,c){
  else if(settings.apiType!=='electronhub'||!settings.apiKey||!/flux-1-kontext/i.test(settings.model||''))el.textContent='В SillyImages выбери Electron Hub, укажи ключ и модель flux-1-kontext.';
  else if(!portrait(c))el.textContent='Выбери один реалистичный портрет для селфи.';
  else el.textContent=preference(c)?'Портрет выбран. Запросов в этом месяце: '+count+' из '+limit+'.':'Портрет выбран.';
+ if(ready(c)){
+  const m=c.chat?.at(-1);
+  if(!m||m.is_user||m.is_system)return;
+  const selected=m.swipe_id??0;
+  const extra=m.extra;
+  const failed=extra?.nocturne_photo?.error;
+  if(failed)el.textContent+=' '+failed;
+  else if(!recoverable(c)&&!hasAttempt(m)&&!busy&&count<limit){
+   const slot=m.swipes?.findIndex((text,i)=>i!==selected&&readPhoto(text));
+   if(slot>=0)el.textContent+=' Чтобы получить кадр, открой вариант '+(slot+1)+' этого ответа.';
+  }
+ }
 }
