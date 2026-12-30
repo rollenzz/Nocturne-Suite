@@ -302,3 +302,19 @@ test('returning to the original chat recovers the paid result without another pr
  assert.equal(m.extra.media[0].url,source);
  assert.equal(calls,1);
 });
+
+test('Naistera sends the stored portrait with its data URL when a polite request gets a refusal',async()=>{
+ const {planNaisteraPhoto}=await import('../modules/photos.js');
+ const c=setup(),s=c.extensionSettings.inline_image_gen;
+ Object.assign(s,{apiType:'naistera',naisteraModel:'test-image',model:''});
+ c.chat[0].mes='Можешь, пожалуйста, попробовать отправить мне селфи?';
+ const m=receive(c,'scene');m.mes=m.swipes[0]='Не получается.';
+ const requests=[];
+ const provider={modelCatalog:new Map([['test-image',{}]]),supportsReferences:()=>true,generate(input){requests.push(input);return 'pixels';}};
+ await finishPhoto(()=>c,1,'normal',async()=>({plan:face=>planNaisteraPhoto(provider,s,face),save:async()=>({persistedSrc:'/received.png'})}));
+ assert.equal(requests.length,1);assert.deepEqual(requests[0].references,['data:image/png;base64,FACE']);
+ assert.equal(requests[0].options.characterDescriptionPromptBlock,'');assert.equal(m.extra.media[0].url,'/received.png');
+ assert.doesNotMatch(m.mes,/получается/);
+ provider.supportsReferences=()=>false;
+ await assert.rejects(planNaisteraPhoto(provider,s,true),e=>!!e.photoDetail);
+});

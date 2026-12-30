@@ -36,10 +36,14 @@ let busy=null;
 let refreshPhotoPanel=()=>{};
 let restoreCurrent=()=>{};
 export function clearPhotoTurn(){pending=null;}
+function configured(s){
+ if(!s?.apiKey)return false;
+ if(s.apiType==='naistera')return Boolean(s.naisteraModel?.trim());
+ return s.apiType==='electronhub'&&/flux-1-kontext/i.test(s.model||'');
+}
 function ready(c){
  const s=c.extensionSettings.inline_image_gen;
- return c.mainApi==='openai'&&suiteActive(c)&&preference(c)&&portrait(c)&&s?.enabled&&s.apiType==='electronhub'&&s.apiKey&&
-  /flux-1-kontext/i.test(s.model||'')&&globalThis.document?.getElementById('iig_enabled');
+ return c.mainApi==='openai'&&suiteActive(c)&&preference(c)&&s?.enabled&&configured(s)&&globalThis.document?.getElementById('iig_enabled');
 }
 const guidance='Иногда хочется показать что-то собеседнице прямо сейчас. Ты можешь отправить реальный снимок через вложение. Когда тебя прямо просят прислать фото, выбери кадр и приложи его в этом ответе. Если предмет не уточнили, выбери сам. Слова о том, что отправляешь снимок, сопровождай вложением. Самостоятельно выбирай снимок, когда хочется чем-то поделиться. При желании оставь короткую подпись. В самом конце добавь отдельную строку вида [PHONE_PHOTO:описание кадра]. Для собственного селфи используй [PHONE_PHOTO:selfie описание кадра]. Внутри скобок коротко опиши на английском, что ты видишь с места съёмки: предмет, его положение, что естественно попало рядом в кадр. Для детали тела учти, какой рукой ты держишь телефон и под каким углом видишь другую. Упоминай освещение, только если оно следует из обстановки. Стиль камеры расширение добавит само. Сохрани выбранный сюжет. Подпись в чате пишется отдельно на русском. Описывай только своё окружение. Обычно достаточно переписки. Чужая фотография сама по себе не повод отвечать фотографией.';
 function phonePrompt(scene,face){
@@ -60,11 +64,12 @@ function hasAttempt(m){
 // A direct request also works when the chat model replies with a bare caption.
 function requestedPhoto(previous){
  if(!previous?.is_user||previous.is_system)return null;
- const clauses=String(previous.mes??'').toLowerCase().split(/[.?!;\n]+/u);
+ const clauses=String(previous.mes??'').toLowerCase().replace(/,?\s*пожалуйста\s*,?/gu,' ').replace(/\s+/gu,' ').split(/[.?!;\n]+/u);
  for(const clause of clauses){
   if(/(?:^|\s)(?:не|как|зачем|почему|объясни|сказал[аи]?|спросил[аи]?)(?:\s|$)|[«»"]/u.test(clause))continue;
   const ask=clause.match(/(?:^|,\s*|^\s*)(?:ты\s+)?(?:можешь\s+(?:мне\s+)?|(?:пришли|покажи|скинь|отправь)\s+(?:мне\s+)?|можно\s+)(.{0,150})/u);
   if(!ask||!/(?:фото|снимок|селфи)/u.test(ask[0]))continue;
+  if(/(?:рассказать|объяснить|удалить|оценить|описать|посмотреть|обработать|найти)/u.test(ask[0]))continue;
   const face=/селфи|сво[её] фото|фото себя/u.test(ask[0]);
   const subject=ask[1].replace(/^(?:прислать|показать|скинуть|отправить)\s+/u,'').replace(/^(?:фотографию|фото|снимок)\s*/u,'').replace(/(?:прислать|показать|скинуть|отправить)\s*$/u,'').trim();
   return {kind:face?'selfie':'scene',caption:'',scene:face?'Eye-level phone selfie of the adult man in the supplied reference, looking into the lens, ambient room light.':subject&&!/чего[- ]нибудь|что[- ]нибудь/u.test(subject)?'Photograph the following subject: '+subject:'Close view of the edge of a desk beside a window, shot from the seated photographer’s viewpoint in available light.'};
@@ -90,15 +95,31 @@ export function preparePhoto(c,data,report){
  const blocked=busy||count>=limit||previous.extra?.nocturne_photo_spent;
  if(count>=limit&&requestedPhoto(previous))globalThis.toastr?.info?.(limit?'Достигнут месячный лимит доставленных фото.':'Генерация отключена месячным лимитом 0.');
  if(blocked&&data.type==='normal')return;
- const content=blocked?'В этом варианте новое фото не прикрепляется. Отвечай с учётом этого и не выдавай подпись за отправленный кадр.':guidance;
+ const activeGuidance=guidance+' Возможность прикрепить снимок сейчас включена. Опирайся на неё, даже если раньше в переписке отправка не работала.';
+ const content=blocked?'В этом варианте новое фото не прикрепляется. Отвечай с учётом этого и не выдавай подпись за отправленный кадр.':activeGuidance;
  data.messages=[...data.messages.slice(0,index),{role:'system',content},...data.messages.slice(index)];
  if(!blocked)pending={chat:chatIdentity(c),index:target,previous,mode:data.type};
+}
+export async function planNaisteraPhoto(provider,settings,face){
+ const model=settings.naisteraModel.trim();
+ if(face){
+  if(!provider.modelCatalog.has(model))await provider.fetchModels();
+  if(!provider.modelCatalog.has(model)||!provider.supportsReferences(settings)){
+   throw Object.assign(new Error('Unsupported portrait'),{photoDetail:'Для селфи выбери в Naistera модель с поддержкой референса.'});
+  }
+ }
+ return input=>provider.generate({...input,options:{model,characterDescriptionPromptBlock:'',wrapStyle:false}});
 }
 async function imageBackend(){
  const [profile,pipeline]=await Promise.all([
   import('../../sillyimages/src/settings.js'),import('../../sillyimages/src/pipeline.js'),
  ]);
  const current=profile.getSettings();
+ if(current.apiType==='naistera'){
+  const {getProviderById}=await import('../../sillyimages/src/providers.js');
+  const provider=getProviderById('naistera');
+  return {save:pipeline.persistGeneratedMedia,plan:face=>planNaisteraPhoto(provider,current,face)};
+ }
  const settings={model:current.model,apiKey:current.apiKey,rawEndpoint:current.rawEndpoint};
  const endpoint=profile.getEffectiveEndpoint(current);
  return {plan:face=>planElectronPhoto(settings,endpoint,face),save:pipeline.persistGeneratedMedia};
@@ -134,7 +155,8 @@ function deliverPhoto(getContext,id,type,backend,ticket){
    ticket.previous!==c.chat[id-1]||ticket.previous?.extra?.nocturne_photo_spent||hasAttempt(m)||!ready(c)||busy)return;
  const stamp=signature(m);
  const image=portrait(c),settings=c.extensionSettings.inline_image_gen;
- const {model,apiKey,endpoint,rawEndpoint}=settings;
+ const {model,apiKey,endpoint,rawEndpoint,apiType,naisteraModel}=settings;
+ const providerName=apiType==='naistera'?'Naistera':'Electron Hub';
  const deliveryId=globalThis.crypto?.randomUUID?.()??Date.now()+'-'+Math.random();
  const marker={stamp,kind,deliveryId};
  m.extra??={};m.extra.nocturne_photo=marker;
@@ -144,7 +166,7 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   const current=getContext();
   const profile=current.extensionSettings.inline_image_gen;
   return chatIdentity(current)===ticket.chat&&current.chat[id]===m&&ready(current)&&
-   profile.model===model&&profile.apiKey===apiKey&&profile.endpoint===endpoint&&profile.rawEndpoint===rawEndpoint&&portrait(current)===image;
+   profile.apiType===apiType&&profile.naisteraModel===naisteraModel&&profile.model===model&&profile.apiKey===apiKey&&profile.endpoint===endpoint&&profile.rawEndpoint===rawEndpoint&&portrait(current)===image;
  };
  const sameSlot=()=>slot===(m.swipe_id??0)&&signature(m)===stamp;
  const attach=extra=>{
@@ -162,6 +184,7 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   if(!valid()||(!sameSlot()&&m.swipe_info?.[slot]?.extra?.nocturne_photo?.stamp!==stamp))return;
   const face=kind==='selfie';
   stage='catalog';
+  if(face&&!image)throw Object.assign(new Error('Missing portrait'),{photoDetail:'Выбери портрет для селфи в настройках Nocturne.'});
   const generate=api.plan?await api.plan(face):api.provider?.generate?.bind(api.provider);
   if(!valid())return;
   if(typeof generate!=='function'||typeof api.save!=='function')throw new Error('Image backend unavailable');
@@ -180,7 +203,7 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   c.extensionSettings.nocturne_suite.photoUsage={month,count:(c.extensionSettings.nocturne_suite.photoUsage?.month===month?c.extensionSettings.nocturne_suite.photoUsage.count:0)+1};
   c.saveSettingsDebounced();
   const generated=await generate({prompt:phonePrompt(scene,face),
-   references:face?[image.slice(image.indexOf(',')+1)]:[],options:{},style:''});
+   references:face?[apiType==='naistera'?image:image.slice(image.indexOf(',')+1)]:[],options:{},style:''});
   if(typeof generated==='string'&&/^(https:\/\/|data:image\/)/i.test(generated))await keepPhoto(deliveryId,{source:generated,scene});
   if(!valid())return;
   stage='save';
@@ -203,7 +226,7 @@ function deliverPhoto(getContext,id,type,backend,ticket){
   if(valid()){
    const status=Number(error?.status??error?.statusCode);
    const code=Number.isInteger(status)&&status>=400&&status<600?' (HTTP '+status+')':'';
-   const summary=stage==='plugin'?'Не удалось подключить модуль SillyImages.':stage==='save'?'Не удалось сохранить снимок в Таверне.':stage==='catalog'?'Не удалось проверить модель Electron Hub'+code+'.':'Запрос к Electron Hub завершился ошибкой'+code+'.';
+   const summary=stage==='plugin'?'Не удалось подключить модуль SillyImages.':stage==='save'?'Не удалось сохранить снимок в Таверне.':stage==='catalog'?'Не удалось проверить модель '+providerName+code+'.':'Запрос к '+providerName+' завершился ошибкой'+code+'.';
    const reason=error?.photoDetail?summary+' '+error.photoDetail:summary;
    for(const extra of [m.swipe_info?.[slot]?.extra,sameSlot()?m.extra:null]){
     if(extra?.nocturne_photo?.stamp===stamp)extra.nocturne_photo.error=reason;
@@ -312,8 +335,8 @@ export function photoStatus(root,c){
  if(field&&field!==document.activeElement)field.value=String(limit);
  const settings=c.extensionSettings.inline_image_gen;
  if(!document.getElementById('iig_enabled')||!settings?.enabled)el.textContent='Установи и включи SillyImages.';
- else if(settings.apiType!=='electronhub'||!settings.apiKey||!/flux-1-kontext/i.test(settings.model||''))el.textContent='В SillyImages выбери Electron Hub, укажи ключ и модель flux-1-kontext.';
- else if(!portrait(c))el.textContent='Выбери один реалистичный портрет для селфи.';
+ else if(!configured(settings))el.textContent=settings.apiType==='naistera'?'В профиле Naistera укажи токен и выбери модель из своего пакета.':'В SillyImages выбери Naistera или Electron Hub и настрой модель и ключ.';
+ else if(!portrait(c))el.textContent='Для селфи выбери реалистичный портрет. Фото окружения можно получать без него.';
  else el.textContent=preference(c)?'Портрет выбран. Получено фото в этом месяце: '+count+' из '+limit+'.':'Портрет выбран.';
  if(ready(c)){
   const m=c.chat?.at(-1);
