@@ -2,7 +2,7 @@
 // reactions belong to the receiving user message, independent of later swipes.
 // Temporary m-numbers exist only in the current Chat Completion request.
 import {perspective,curiosity,exchangeStage} from './familiarity.js';
-import {grounding,hasLanguage,canReserve,expressiveTurn,responseFocus,restPreference} from './rhythm.js';
+import {grounding,hasLanguage,canReserve,expressiveTurn,responseFocus,restPreference,longRun,tighten} from './rhythm.js';
 import {recentTiming,parseTimestamp,localParts} from './time.js';
 import {seriesGuide,readSeries,seriesSize,seriesText} from './series.js';
 import {chooseLife,offerStamp,nightContext,invitation} from './offstage.js';
@@ -225,11 +225,12 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   // A direct question can still bring up a personal topic.
   const conversational=intent&&!service&&hasLanguage(c,input,tail);
   const stage=conversational&&exchangeStage(data.messages);
-  const spare=conversational&&!emphasis&&!stage&&canReserve(c,input,tail);
+  const short=conversational&&longRun(c.chat,end,input);
+  const spare=conversational&&!short&&!emphasis&&!stage&&canReserve(c,input,tail);
   if(conversational&&!emphasis)instructions.push(perspective);
   const phase=plan.explore&&!emphasis&&!stage&&nightContext(c,now);
   if(phase)instructions.push(phase);
-  if((plan.explore||spare)&&stage!=='reply'&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
+  if(!short&&(plan.explore||spare)&&stage!=='reply'&&!(opened&&c.chat.slice(Math.max(0,end-32),end).filter(eligible).slice(-2).every(m=>!m.is_user))){
    const parse=s=>parseTimestamp(s,c.timestampToMoment);
    const thread=latestMatched&&history[0]?.i===end-1&&earlierThread(history,opened,now,parse);
    const flexible=!!(intent&&(spare||opened));
@@ -266,13 +267,13 @@ export function prepareMessenger(c,data,now=Date.now(),opened=false){
   }
   if(spare&&(!plan.cue||offer))instructions.push(invitation);
   if(plan.cue)instructions.push(plan.cue);
-  if(plan.offerSplit)instructions.push(seriesGuide);
+  if(plan.offerSplit&&!short)instructions.push(seriesGuide);
   if(direct){
    const reply=info(input);
    const pointer=!latestMatched&&intent&&!service&&reply?.replyPart!=null
     ?replyPointer(input,reply,byId,end,last,rows,j):'';
    const aside=conversational&&(stage||(!emphasis&&!reply?.reply))?curiosity(stage):'';
-   const cue=responseFocus(emphasis,pointer+aside);
+   const cue=responseFocus(emphasis,pointer+(short?tighten:aside));
    // A post-history instruction can follow the inbound message. Preserve
    // its order and keep the cue immediately before the conversational row.
    if(intent&&rows.slice(j+1).every(r=>r.role==='system'&&!hasTools(r))){

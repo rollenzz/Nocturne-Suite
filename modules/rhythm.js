@@ -38,6 +38,16 @@ export function expressiveTurn(m){
 // This preference belongs to the leading system instructions. Google routes can
 // present a later system row as part of the user's message.
 export const restPreference='Собеседница сама выбирает, когда ей отдыхать. Предложение прилечь, отложить телефон или закончить вечер уместно по её просьбе, по вашей договорённости либо в ответ на её собственное желание отдохнуть сейчас. Когда она делится чувствами, останься с ней в разговоре до последней строки, без указаний и прощания. Если она продолжает делиться после твоего совета, оставь совет в прошлом. Когда она просит о помощи или есть опасность, помоги по существу.';
+// The model copies the shape of its own recent turns. Measure only that shape:
+// no topics or wording, and delivered text is never cut.
+const wordCount=s=>(clean(s).replace(/\[(?:STICKER|REACT|REPLY):[^\]]+\]/giu,'').match(/[\p{L}\p{N}]+/gu)||[]).length;
+const heavy=s=>/\S[ \t]*\r?\n\s*\S/u.test(String(s??'').trim())||wordCount(s)>25;
+export function longRun(chat,end,input){
+ if(wordCount(input?.mes)>25)return false;
+ const own=chat.slice(Math.max(0,end-12),end).filter(m=>!m.is_user&&!m.is_system&&wordCount(m.mes)).slice(-2);
+ return own.length===2&&own.every(m=>heavy(m.mes));
+}
+export const tighten='Два твоих прошлых ответа вышли развёрнутыми. Сейчас отправь одно короткое сообщение с одной мыслью, в одну строку. Если она прямо просит подробностей или помощи, ответь полно.';
 export function responseFocus(emphasis,aside=''){
  const focus=emphasis
   ?'Если она растрогана или грустит, побудь с ней. Ответь одной короткой нежной репликой о том, что вас тронуло. Это весь ответ, дальше её ход. Если смысл другой, следуй ему.'
